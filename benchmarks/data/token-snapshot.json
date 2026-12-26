@@ -1,0 +1,65 @@
+{
+  "measured_on": "2026-12-26",
+  "claude": {
+    "first_context": {
+      "handoff": {
+        "n": 8,
+        "median": 77930.0,
+        "p90": 141369
+      },
+      "plain": {
+        "n": 222,
+        "median": 94664.0,
+        "p90": 139642
+      }
+    },
+    "first_cache_write": {
+      "handoff": {
+        "n": 8,
+        "median": 67744.0,
+        "p90": 141367
+      },
+      "plain": {
+        "n": 222,
+        "median": 65395.0,
+        "p90": 125964
+      }
+    },
+    "first_cache_read": {
+      "handoff": {
+        "n": 8,
+        "median": 10184.0,
+        "p90": 38704
+      },
+      "plain": {
+        "n": 222,
+        "median": 37540.0,
+        "p90": 45576
+      }
+    },
+    "resume_context": {
+      "n": 119,
+      "median": 234565,
+      "p90": 632728
+    },
+    "resume_rewritten": {
+      "n": 119,
+      "median": 206921,
+      "p90": 588069
+    }
+  },
+  "codex": {
+    "first_request_input": {
+      "handoff": {
+        "n": 7,
+        "median": 26505,
+        "p90": 31491
+      },
+      "plain": {
+        "n": 70,
+        "median": 29846.0,
+        "p90": 31025
+      }
+    }
+  }
+}

@@ -1,10 +1,24 @@
 # Handoff benchmarks
 
-What does it cost to hand a coding conversation from one agent to another, and how much of the conversation survives? This folder holds every measurement taken while building Contextcrew's handoffs between Claude Code and Codex, from 16 to 24 December 2026: token counts, A/B runs, live handoffs, transcript surveys and timings. It also holds the scripts that produced them, so you can rerun them on your own sessions.
+What does it cost to hand a coding conversation from one agent to another, and how much of the conversation survives? This folder holds every measurement taken while building Contextcrew's handoffs between Claude Code and Codex, from 16 to 26 December 2026: token counts, A/B runs, live handoffs, transcript surveys and timings. It also holds the scripts that produced them, so you can rerun them on your own sessions.
 
-All numbers come from one Mac and its real local sessions. Most comparisons are single runs. Read them as direction, not as statistics. See [Limits](#limits).
+The measurements come from one Mac, with real sessions and separately identified synthetic fixtures. Most comparisons are single runs. Read them as direction, not as statistics. See [Limits](#limits).
 
-## The results in pictures
+## New in the preview · nine handoffs, two conversations
+
+**A tester switched between Claude Desktop and Codex Desktop nine times. Both kept the same conversation. Codex recovered all 13 facts at the end**, including the old and corrected price. One recorded test, one Mac. The optional linked-session plugin is not in v0.1.4.
+
+| Test | Result |
+| --- | --- |
+| [Desktop relay](desktop-relay.md) | 9/9 exchanges correct. One initial import, eight updates, two session IDs. |
+| No menu action between messages | Both directions worked in the two direct window switches. |
+| [Input on four returns per agent](data/desktop-relay.csv) | 105,703 of 107,602 Codex input tokens and 554,081 of 557,103 Claude input tokens were cache reads. |
+| [Local hook timings](relay-latency.md) | Synthetic sessions, separate from model response time. |
+| [Repeat measurements](recheck.md) | Same extracted text for 800 fixtures. Faster worst-case extraction, slightly slower list scans. |
+
+After enabling linked updates and trusting the Codex hook, use **Open in** once for a new pair. Then switch windows and send a message. The hook supplies new conversation text at send time. The tester also reopened the same sessions through the menu to check for duplicates. This was not a nine-step run without any menu actions. Cache reads are **not** a percentage saved on a bill or quota. The earlier cold-cache tests below show why that distinction matters.
+
+## Earlier measurements · 16–24 December
 
 Every chart is drawn from the files in [data](data) by [charts.py](scripts/charts.py).
 
@@ -50,7 +64,7 @@ flowchart LR
   <img src="../docs/charts/relay-light.svg" width="100%" alt="One real Codex conversation over 28 hours. The account changed seven times between accounts A, B and C, in the order A, B, C, A, B, C, B, C, while the conversation stayed the same.">
 </picture>
 
-## Key findings
+## Earlier findings
 
 1. **The handoff text is rarely the expensive part.** One Codex turn that only says "Reply with OK." costs 24,968 input tokens with the user's connectors and skills loaded, and 20,614 without them. The 14,000-character handoff prompt adds about 3,700 tokens on top. On the Claude side, the median first request of a plain session already carries 91,408 tokens of context.
 2. **What the prompt tells the agent to do matters more than how long it is.** The same long conversation handed to Codex as a prompt cost 198,307 input tokens in its first turn. Two sentences asked the agent to verify results and find the branch, so it read its memories, ran git and opened the issue tracker before the user asked anything. Imported as earlier turns, it cost 28,612 tokens, ran no command and answered the same six questions correctly (H9 and H10 in [live-handoffs.csv](data/live-handoffs.csv)). With the v7 wording ("say where the work stands and wait"), the same prompt cost 30,542 tokens and ran nothing; the old wording cost 246,830 in the same test (E15 in [EXPERIMENTS.md](EXPERIMENTS.md), [codex-first-turn-repeats.csv](data/codex-first-turn-repeats.csv)).
@@ -62,7 +76,7 @@ flowchart LR
 8. **Claude's compaction summaries are worth carrying; Codex's cannot be read.** 39 of 173 Claude transcripts had a plain-text summary of 7,900 to 24,600 characters. Adding it let the receiving agent answer questions about mid-session decisions that the excerpts alone could not (H8 → H9). 62 of 249 Codex rollouts were compacted, but Codex stores the summary encrypted.
 
 9. **A conversation can open ready to use in both directions.** Claude Code stored a trimmed 137 MB Codex conversation in 2.5 seconds without calling a model, and Claude Desktop opened it as earlier turns. It scored 6 of 6 on the same quiz as the prompt, for $0.31 instead of $0.27 (E17).
-10. **The app itself had to get lighter.** Its closed window used 19% of a processor core. It now uses 0.03% (E18, [performance.csv](data/performance.csv), [app-cpu-trace.csv](data/app-cpu-trace.csv)).
+10. **The app itself had to get lighter.** Its closed window used 19% of a processor core. The optimized build used 0.03% (E18, [performance.csv](data/performance.csv), [app-cpu-trace.csv](data/app-cpu-trace.csv)).
 11. **A Codex conversation continues across accounts.** 7 of 16 real conversations had continued under another account, and 4 returned to an earlier one (E19). This is not yet tested with two real Claude accounts.
 
 ## What changed because of the measurements
@@ -125,11 +139,11 @@ The two runs used different models (gpt-6.2-sol and gpt-6.3-astra). The first re
 | [external-references.csv](data/external-references.csv) | Reports from Reddit, Codex documentation and Paseo's source, with what was checked here |
 | [EXPERIMENTS.md](EXPERIMENTS.md) | Every experiment in order: question, setup, result, decision |
 
-Token columns use each client's own counts. Codex reports `input_tokens`, which includes `cached_input_tokens`. For Claude Code, "context" is `input_tokens + cache_creation_input_tokens + cache_read_input_tokens` of one request. Character counts are Swift UTF-16 units, which equal characters for most text.
+Token columns use each client's own counts. Codex reports `input_tokens`, which includes `cached_input_tokens`. For Claude Code, "context" is `input_tokens + cache_creation_input_tokens + cache_read_input_tokens` of one request. The app budgets text in UTF-16 units. Python character counts use Unicode code points.
 
 ## Reproduce on your own sessions
 
-The scripts only read `~/.claude/projects` and `~/.codex/sessions` and print aggregates, never message text. Run them with Python 3 in isolated mode:
+The following four scripts only read `~/.claude/projects` and `~/.codex/sessions` and print aggregates, never message text. Run them with Python 3 in isolated mode:
 
 ```sh
 python3 -I benchmarks/scripts/token_baselines.py        # fixed costs, first request, resume after a pause
@@ -153,7 +167,7 @@ Each run is ephemeral and read only, and costs about 25,000 to 60,000 Codex inpu
 - **Caching.** Codex counts cached tokens inside `input_tokens`. Cached tokens are cheaper and may count differently against plan limits.
 - **One machine.** Baselines depend on which connectors, skills and memories are loaded. The 4,354-token difference between runs Z and Z2 is this machine's user config.
 - **Estimates.** Import sizes of 205,317, 289,244 and 3,301 tokens are Codex's own estimates, not measured turns.
-- **Private source.** The six questions and the source conversation belong to a private project, so only the scores are published.
+- **Private source.** The earlier six questions and the source conversation belong to a private project, so only the scores are published.
 - **External reports.** The Reddit figures were not reproduced here.
 
 ## Privacy

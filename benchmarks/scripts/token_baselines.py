@@ -75,21 +75,32 @@ def claude(pause_hours):
 def codex():
     first = {"handoff": [], "plain": []}
     for path in glob.glob(os.path.expanduser("~/.codex/sessions/**/*.jsonl"), recursive=True):
-        handoff, opening, subagent = False, None, False
-        for line in open(path, errors="replace"):
-            if MARKER in line and '"user' in line:
-                handoff = True
-            if '"token_count"' not in line:
-                if '"subagent"' in line[:3000]:
-                    subagent = True
-                continue
-            try:
-                info = json.loads(line)["payload"].get("info")
-            except (ValueError, KeyError, AttributeError):
-                continue
-            if info and opening is None:
-                opening = info["last_token_usage"]["input_tokens"]
-        if opening and not subagent:
+        handoff, opening, generated = False, None, False
+        with open(path, errors="replace") as records:
+            for line in records:
+                if not any(k in line for k in ('"session_meta"', '"token_count"', MARKER)):
+                    continue
+                try:
+                    record = json.loads(line)
+                except ValueError:
+                    continue
+                payload = record.get("payload") or {}
+                if record.get("type") == "session_meta":
+                    source = payload.get("source")
+                    if (payload.get("thread_source") in ("subagent", "guardian_review")
+                            or source == "subagent" or isinstance(source, dict) and "subagent" in source):
+                        generated = True
+                        break
+                elif record.get("type") == "event_msg" and payload.get("type") == "user_message":
+                    if not opening and MARKER in (payload.get("message") or ""):
+                        handoff = True
+                elif record.get("type") == "response_item" and payload.get("role") == "user":
+                    if not opening and MARKER in line:
+                        handoff = True
+                elif record.get("type") == "event_msg" and payload.get("type") == "token_count":
+                    usage = (payload.get("info") or {}).get("last_token_usage") or {}
+                    opening = opening or usage.get("input_tokens")
+        if opening and not generated:
             first["handoff" if handoff else "plain"].append(opening)
     return {"first_request_input": {k: describe(v) for k, v in first.items()}}
 
