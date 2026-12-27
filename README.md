@@ -15,7 +15,15 @@
 <p align="center">
   <a href="https://github.com/nct0804/contextcrew/releases/latest/download/Contextcrew.zip"><img src="https://img.shields.io/badge/Download_for_macOS-1c7a54?style=for-the-badge&logo=apple&logoColor=white" alt="Download for macOS"></a>
 </p>
-
+<p align="center">
+  <a href="https://buymeacoffee.com/nct0804">
+    <img alt="Buy Me a Coffee" src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" width="150" height="42">
+  </a>
+  &nbsp;&nbsp;
+  <a href="https://www.paypal.com/donate/?hosted_button_id=3R8Y32MHP66EW">
+    <img alt="PayPal me" src="https://cdn.brandfetch.io/id-Wd4a4TS/theme/dark/id31tBizMM.svg?c=1dxbfHSJFAPEGdCLU4o5B" width="150" height="42">
+  </a>
+</p>
 <p align="center">
   <a href="#install">Install</a> ·
   <a href="#switch-agents">Switch agents</a> ·
@@ -334,9 +342,12 @@ Issues are public. Please leave out sign-in files, account emails and private co
 Contextcrew is free and open source under the [MIT License](LICENSE). If it saves you time, you can support its development.
 
 Contextcrew is an independent project. It is not affiliated with or endorsed by OpenAI or Anthropic. Codex and Claude are trademarks of their owners.
-
 <p align="center">
   <a href="https://buymeacoffee.com/nct0804">
-    <img alt="Buy Me a Coffee" src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png">
+    <img alt="Buy Me a Coffee" src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" width="150" height="42">
+  </a>
+  &nbsp;&nbsp;
+  <a href="https://www.paypal.com/donate/?hosted_button_id=3R8Y32MHP66EW">
+    <img alt="PayPal me" src="https://cdn.brandfetch.io/id-Wd4a4TS/theme/dark/id31tBizMM.svg?c=1dxbfHSJFAPEGdCLU4o5B" width="150" height="42">
   </a>
 </p>
