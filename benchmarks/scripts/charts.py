@@ -368,9 +368,48 @@ def relay(f):
     f.save("relay")
 
 
+def returning(f):
+    data = rows("desktop-relay")
+    facts = data[-1]
+    f.title(f"{len(data) - 1} handoffs. Still two conversations.", f"{facts['correct']} of {facts['checks']} facts were right at the end.")
+    x0, step, lanes = 176, 88, {"claude": 170, "codex": 258}
+    f.mono(0, 114, "One message in each column, in the order they were sent")
+    for agent, name in (("claude", "Claude Code"), ("codex", "Codex")):
+        f.robot(0, lanes[agent] - 14, agent, 3)
+        f.text(40, lanes[agent] + 5, name, 15, weight=600)
+        f.add(f'<path d="M{x0 - 24} {lanes[agent]}H{W}" stroke="{f.t["line"]}" stroke-dasharray="2 5"/>')
+    points = [(x0 + i * step, lanes[r["agent"]]) for i, r in enumerate(data)]
+    f.add('<path d="M' + "L".join(f"{x} {y}" for x, y in points) + f'" fill="none" stroke="{f.t["main"]}" stroke-width="2" stroke-linejoin="round"/>')
+    for (x, y), r in zip(points, data):
+        up = r["agent"] == "claude"
+        f.add(f'<circle cx="{x}" cy="{y}" r="9" fill="{f.t[r["agent"]]}"/>')
+        label = "start" if r["phase"] == "seed" else f"{r['correct']}/{r['checks']}"
+        f.mono(x, y - 20 if up else y + 33, label, 14, "ink", 600, anchor="middle")
+    f.note(320, "Method.", ["Facts asked for and answered correctly, typed by hand in both desktop apps. One short test, one Mac,",
+                            "nothing to compare it with. Some switches used the menu, some only the window. Data: desktop-relay.csv"])
+    f.save("return")
+
+
+
+def again(f):
+    data = [r for r in rows("return-tokens")]
+    def anew(hop, policy):
+        return median([int(r["input_tokens"]) - int(r["from_cache"]) for r in data if r["hop"] == hop and r["policy"] == policy])
+    f.title("Go back right away: 68 to 87% less to read anew.", "After an hour, that saving is gone.")
+    a = 0
+    for x, agent, soon, hour in ((0, "Claude Code", "3", "7"), (530, "Codex", "4", "6")):
+        a = f.bars(x, 118, 470, f"{agent}, tokens not from the cache", [
+            (label, "", value, f"{value:,.0f}", back) for label, value, back in (
+                ("Right away: back", anew(soon, "return"), True), ("Right away: new", anew(soon, "new"), False),
+                ("After an hour: back", anew(hour, "return"), True), ("After an hour: new", anew(hour, "new"), False))], 180, 76, 40)
+    f.note(a + 8, "Method.", ["Median of 3 runs each: one small task, no personal settings. All six questions were answered correctly in",
+                              "every run. “After an hour” is 65 minutes. Data: return-tokens.csv"])
+    f.save("again")
+
+
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
-    for draw in (sessions, accounts, results, flow, switch, relay, memory, cost, idle, price, away):
+    for draw in (sessions, accounts, results, flow, switch, relay, memory, cost, idle, price, away, returning, again):
         for theme in THEMES:
             draw(Figure(theme))
     print("Wrote", OUT.relative_to(ROOT))

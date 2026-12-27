@@ -30,6 +30,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSPopoverDelegate, Observa
     let sync = ClaudeSync()
     @MainActor lazy var queue = ContinuationQueue()
     @MainActor lazy var tasks = TaskStore()
+    @MainActor lazy var plugins = AgentPlugins()
     private let popover = NSPopover()
     @Published private(set) var popoverOpen = false
     private var popoverAnchor: NSWindow?
@@ -385,7 +386,11 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSPopoverDelegate, Observa
         popoverAnchor = nil
     }
 
-    func popoverWillShow(_ notification: Notification) { popoverOpen = true }
+    func popoverWillShow(_ notification: Notification) {
+        popoverOpen = true
+        // Opening it again and again must not ask the providers every time.
+        if Date().timeIntervalSince(usageRefreshStarted) >= 60 { refreshUsage() } else { refreshClaudeCards() }
+    }
 
     func popoverDidClose(_ notification: Notification) {
         popoverOpen = false
@@ -633,6 +638,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSPopoverDelegate, Observa
                 return
             }
         }
+        plugins.start()
         item.button?.target = self
         for event in [NSWorkspace.didActivateApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
             NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(workspaceChanged), name: event, object: nil)
@@ -656,6 +662,8 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSPopoverDelegate, Observa
     private func save(_ updated: [Profile]) throws {
         defaults.set(try JSONEncoder().encode(updated), forKey: "profiles")
         profiles = updated
+        // An added account gets the plugin too, and a removed one loses it.
+        Task { await plugins.refresh() }
     }
 
     @Published private(set) var adding: Client?
@@ -824,6 +832,8 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSPopoverDelegate, Observa
 @main
 struct Contextcrew {
     static func main() {
+        // Claude Code and Codex run the app under this name when the user sends a message.
+        if URL(fileURLWithPath: CommandLine.arguments[0]).lastPathComponent == Return.link.lastPathComponent { Return.answer() }
         Storage.adoptEarlierData()
         let app = NSApplication.shared
         let delegate = MenuApp()

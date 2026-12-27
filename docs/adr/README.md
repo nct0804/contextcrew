@@ -16,5 +16,6 @@ These notes record why Contextcrew works the way it does. They were written as d
 | [0010 List local main sessions](0010-list-local-main-sessions.md) | Built |
 | [0011 Import Claude conversations into Codex](0011-import-claude-conversations-into-codex.md) | Built |
 | [0012 Open Codex conversations as Claude sessions](0012-open-codex-conversations-as-claude-sessions.md) | Built |
+| [0013 Return to the existing session](0013-return-to-the-existing-session.md) | Built, not released |
 
 The [account switcher study](../codex-account-switcher-study.md) is the research behind 0008.

@@ -20,11 +20,17 @@ def text_of(payload):
 
 
 def summarize(path):
+    with open(path, errors="replace") as records:
+        return summarize_records(records)
+
+
+def summarize_records(records):
     row = {"method": None, "chars": 0, "model": None, "first_request_input": None,
            "first_turn_input": None, "first_turn_cached": None, "first_turn_tool_calls": 0,
            "first_turn_seconds": None, "started": None}
+    importing = False
     calls, usage, began, done = 0, None, None, False
-    for line in open(path, errors="replace"):
+    for line in records:
         try:
             record = json.loads(line)
         except ValueError:
@@ -38,10 +44,14 @@ def summarize(path):
         if row["method"] is None and kind == "message" and payload.get("role") == "user":
             text = text_of(payload)
             if IMPORTED.match(text):
+                importing = True
                 row["method"], row["started"] = "import", record.get("timestamp")
             elif MARKER in text:
                 row["method"], row["chars"], row["started"] = "prompt", len(text), record.get("timestamp")
-        if row["method"] == "import" and kind == "message" and payload.get("role") == "user":
+        if kind == "task_complete" or (kind == "message" and payload.get("role") == "assistant"
+                                      and text_of(payload).strip() == "<EXTERNAL SESSION IMPORTED>"):
+            importing = False
+        if importing and kind == "message" and payload.get("role") == "user":
             row["chars"] += len(text_of(payload))
         if done:
             continue

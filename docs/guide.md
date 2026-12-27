@@ -32,6 +32,17 @@ If the agent is in the middle of a turn, **Continue** and **Open in Codex / Clau
 
 Sessions connected by a handoff belong to the same task and show a link icon with how many sessions the task has. Click it to list them below the row in handoff order: number 1 is the original, each following number is the next session, and the highlighted line is the session you clicked. The time shows when each one started, as a date after seven days. A branch icon names the Git worktree a session runs in; sessions in the project’s main folder have none. The prepared prompt, and the first message of an imported conversation, end with a reference line that lets Contextcrew recognize the new session, so keep that line when you edit the prompt.
 
+### Keep using the same two conversations
+
+When you hand off to an agent that already has a conversation in the task, Contextcrew asks once whether to go back to it from now on. If you choose **Set up**, it adds a small plugin to Claude Code and Codex. Codex asks you to trust the plugin’s hook once: click **Open Codex**, then **Hooks** on the left, and trust Contextcrew. Contextcrew never approves it for you. Until then, handoffs to Codex make a new conversation as before.
+
+After that, switch windows and type. The plugin runs on your Mac when you send a message. In a linked conversation it adds what you and the other agent said there since, without tool output, at most about 9,000 characters, and the agent shows a short notice. This text goes to that agent’s provider with your message. In all other conversations it adds nothing. It works while Contextcrew is closed.
+
+- **Open in Codex** and **Open in Claude** go back to the existing conversation. The list of linked sessions shows how many new messages go with your next one. Right-click a conversation for **Start a new session** and **Unlink this session**. An unlinked conversation stays, but no longer shares anything with the others.
+- Going back soon saves tokens, because the agent still has the conversation in its cache. After an hour that saving is gone, and in Claude Code a new session then uses fewer ([measurements](../benchmarks/README.md#does-going-back-use-fewer-tokens)).
+- Pictures and files are not passed on, only a note that there was one.
+- Turn it on or off under **Settings → Memory and privacy → Keep linked conversations up to date**. Turning it off removes the plugin and keeps your conversations. Turn it off before you go back to version 0.1.4 or earlier.
+
 An account switch that needs to restart Codex or Claude asks first. Cancel if you need to finish or stop active work in that app.
 
 Under **Settings → Memory and privacy**, turn off local discovery or hide conversation titles and previews. Contextcrew keeps the index in memory only. Links between sessions of one task are saved in `~/Library/Application Support/Contextcrew/tasks.json` as IDs, dates and the project path, without titles or messages. It leaves transcripts and provider-managed memory at their existing locations.
@@ -85,9 +96,10 @@ Contextcrew keeps your profiles, task links and preferences. Version 0.1.3 moves
 
 ### Remove the app and keep your profiles
 
-1. In Contextcrew, choose **Settings → Quit Contextcrew**. If it is unresponsive, quit it from Activity Monitor.
-2. In Finder, move Contextcrew from Applications to Trash. You can also remove any development builds in the checkout’s `.build` folder.
-3. In **System Settings → Privacy & Security → Accessibility**, remove the Contextcrew entry if you granted access. In **System Settings → Notifications**, turn off Contextcrew notifications if you enabled them.
+1. If **Keep linked conversations up to date** is on in **Settings**, turn it off. This removes the plugin from Claude Code and Codex.
+2. Choose **Settings → Quit Contextcrew**. If it is unresponsive, quit it from Activity Monitor.
+3. In Finder, move Contextcrew from Applications to Trash. You can also remove any development builds in the checkout’s `.build` folder.
+4. In **System Settings → Privacy & Security → Accessibility**, remove the Contextcrew entry if you granted access. In **System Settings → Notifications**, turn off Contextcrew notifications if you enabled them.
 
 Saved profiles, task links and preferences stay on your Mac for a future reinstall.
 

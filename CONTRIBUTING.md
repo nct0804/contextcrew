@@ -59,6 +59,7 @@ open .build/Contextcrew.app
 | Finding and listing conversations | `Sessions.swift`, `SessionsView.swift`, `CompressedSessions.swift` |
 | Moving a conversation to the other agent | `Sessions.swift` (`HandoffPrompt`), `CodexImport.swift`, `ClaudeImport.swift` |
 | Links between conversations | `Tasks.swift` |
+| Going back to the existing conversation | `Return.swift` (what is new, and the hook), `AgentPlugins.swift` (the plugin in each agent), `ReturnView.swift` |
 
 The [design decisions](docs/adr/README.md) record why things work this way, and the [glossary](GLOSSARY.md) defines the words we use.
 

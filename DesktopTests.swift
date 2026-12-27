@@ -247,6 +247,9 @@ struct DesktopTests {
             try TaskTests.run(at: root.appendingPathComponent("tasks"))
             try CompressedTests.run(at: root.appendingPathComponent("compressed"))
             try ImportTests.run(at: root.appendingPathComponent("import"))
+            try ReturnTests.run(at: root.appendingPathComponent("return"))
+            try PluginTests.run(at: root.appendingPathComponent("plugins"))
+            try ReturnViewTests.run(at: root.appendingPathComponent("return-view"))
         }
         precondition(Limit(101) == nil && Limit(-1) == nil)
         precondition(ClaudeNavigation.isAccountButton(role: "AXPopUpButton", labels: ["Test User Pro"]))

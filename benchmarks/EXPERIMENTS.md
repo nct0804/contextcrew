@@ -133,6 +133,68 @@ Every experiment behind [the benchmark data](README.md), in the order it ran. Da
 **Limits:** the account is inferred from the reset time, and the transcripts do not say which tool made each switch. No answers were graded. Claude is not covered: only one Claude account was available, so switching there has been tested with sample data only.
 **Decision:** the README says "same conversation" for accounts and states that Claude switching is untested with two real accounts.
 
+## E20. One session per agent, without clicking again (25 Dec)
+
+**Question:** can later handoffs continue in the session each agent already has, instead of making a new one every time, and with how little effort for the user?
+**Setup:** a prototype, not part of the app. Real Codex (codex-cli 0.180.0-alpha.5.1) and Claude Code (2.1.358) with sample data, private home folders and mock models that record what each agent receives; no sign-in and no real model calls. Both programs stayed open throughout. A small plugin in each agent runs one shared helper when the user sends a message. The helper reads the task’s other transcripts, adds what was said there since, and leaves a reference in the text, so the transcript itself records what a session has received. 45 checks: nine switches, restarts, a killed process, archived and compacted sessions, going back, long messages, damaged files and plugins not yet approved. Four more checks used the hook line proposed in the linked-session design, also with the app and its data removed.
+**Result:** nine switches left 2 sessions (10 under the earlier create-on-every-handoff policy) after one click for the first handoff. Every earlier message reached the other agent exactly once, with no extra model turns. A message in a session without a task waited 7 ms for the helper, one with something new 16 ms, and 110 ms with 96 MB transcripts on both sides. Appending to a session from outside is not reliable: Codex refuses while another process has the conversation open, and Claude Code silently loses the addition.
+**In the real apps:** the user approved the plugin in Codex and typed three messages in the two desktop apps, with real models. A fact given only to Codex was answered correctly in Claude, and a fact given only to Claude was answered correctly in Codex, with one session on each side. On the return to Codex about a minute later, 26,502 of 26,696 input tokens came from its cache.
+**Limits:** one short conversation on one Mac, with one account per agent. Returning to a Claude Desktop session that is already running was tested only with the same program outside the app. Answer quality on longer work is not measured. The user must approve the plugin once in Codex. The added text is not shown as chat messages, only announced in a short notice. After going back in a Claude conversation, the progress is added again one message late. Transcripts that Codex has compressed are not read yet. E16’s cost result still applies: returning is cheaper only while the cache is warm.
+**Decision:** worth building. Without the approval, a handoff works as it does today.
+
+## E21. The same in the app itself (26 Dec)
+
+**Question:** does the version built into Contextcrew hold in every case we could think of, without harming the agents’ settings or slowing down messages?
+**Setup:** the app’s release program as the hook, the same two agents (Codex 0.180.0-alpha.5.1, Claude Code 2.1.358), private home folders, sample data and mock models. Three suites: what is passed on (117 checks, among them edited messages, forks, both agents at once, quoted references, unreadable files), adding and removing the plugin (133 checks, and 584 of the hook line with broken shells, homes and links), and five complete journeys through the app’s own views (39 checks), where only the opening of another app’s window was replaced by a note.
+**Result:** all passed. Delay per message, median of 9: 8 ms in a session without a task, 17 ms in a linked one, 333 ms (Codex) and 249 ms (Claude) with 100 MB transcripts on both sides. A hook that hangs ends after 3 seconds and the message goes through. Turning the feature on and off left Codex’s settings byte for byte as they were; Claude Code rewrites its own file in its layout the first time. With the feature off, 800 sample sessions gave the same list and the same handoffs as 0.1.4, and the handoff of a very long conversation took 0.6 s instead of 1.0 s.
+**Found on the way:** in 0.1.4, editing an earlier message in Codex makes the list and the handoff use the conversation as it was before the edit. Some messages sent while Claude was working were left out. Writing to a Codex server that had already ended closed Contextcrew. All three are fixed.
+**In the real apps:** the user set it up, trusted the hook in Codex and typed in both desktop apps. Each side received what was new in the other, in the same two conversations, and Codex showed its notice. Two things failed. The approval prompt we described did not appear, so the user had to find it in the settings. And handoffs made several conversations of the same name: the list can be up to 30 seconds old, so pressing the button again made another one, and two buttons in the list of linked sessions invited it. Our journeys had always reopened the list first. Both are fixed, with seven more checks, and passed again.
+**After the fix, in the real apps:** the user ran a nine-step script by hand in both desktop apps and recorded the screen; Codex reviewed the recording and the transcripts. All nine steps continued with the right context, and the task still has one Claude and one Codex conversation.
+**Limits:** the recording does not show the button pressed several times within a second while the first conversation is being made. Only our own journey test presses it again right after. Rules set by an organization were only checked against sample files. One Mac, macOS 15.7.
+**Decision:** keep the feature opt-in. The desktop trial below covers the linked path after approval.
+
+## E22. Desktop relay after the fixes (26 Dec)
+
+**Setup.** A tester used the desktop interfaces with real models and a synthetic café brief. The nine steps include a first import, direct window switches in both directions and repeated menu opens. A local recording was cross-checked against the task membership, Codex index and two native transcripts. The recording and transcripts are private.
+
+**Result.** [Nine of nine exchanges and 13 of 13 final facts](desktop-relay.md) matched the brief. The task contained two session IDs. During the rapid-switch segment the foreground changed eight times in about 19 seconds. A final “2 new” meant the question and answer in Codex were pending for Claude, not two extra conversations. A click burst during the initial import, a mid-task account switch and a cold-cache run were not established by this recording.
+
+## E23. Timing and historical recheck (26 Dec)
+
+**Question:** how long does a message wait for the plugin, did the app get slower, and do the earlier numbers still hold?
+**Setup:** three runs of the [hook timings](relay-latency.md), 14 paired runs of 0.1.4 and the preview on 800 made-up conversations, processor use with the window closed, the surveys of local history again, and the arithmetic of 35 saved runs. [Details](recheck.md).
+**Result:** a message waits about 20 ms in both agents. The list refreshes in 40 ms instead of 33, and the slowest handoff is ready in 588 ms instead of 977. The saved runs agree with the published tables.
+**What did not hold up:** the first timing run showed Claude ten milliseconds faster than Codex. The Mac was busy, and two repeats showed no difference. The installed app uses 0.31% of a core with the window closed, not the 0.03% of a fresh copy (E18), because it redraws the list about every 30 seconds. The survey of account switches gives different counts within hours.
+**Limits:** one Mac. The cause of the redrawing was not known then. E24 finds and fixes a fault behind it, and the slower refresh too.
+
+## E24. Finding and fixing what was still wrong (27 Dec)
+
+**Question:** which faults are left in the new feature, and what is behind the processor use and the slower refresh in E23?
+**Setup:** Codex and Antigravity each read the code and listed what they thought was wrong, 24 findings in all. We checked each finding against the code and the real files, and reproduced it where we could. For most fixes, a copy of the app without that one fix has to fail the tests. Afterwards we ran everything again: the unit tests, 117 checks of what is passed on, 129 of adding and removing the plugin with 584 of its command line, and 51 in whole journeys through the app.
+**The two open points from E23:** macOS keeps the contents of a closed window, so a timer redrew the list of conversations every 30 seconds. In 64 seconds that was 2 redraws and 98 ms of processor time. Version 0.1.4 does the same (2 redraws, 83 ms). It is now none and 7 ms. The slower refresh came from reading the names of the Codex files. It is back to 31 ms, the same as 0.1.4 ([details](recheck.md)).
+**Also fixed:** a message that repeated the time of an earlier one could hide what came before it. An answer you had taken back in Claude’s question dialog was passed on along with the new one. A fork of a fork in Codex received again what it already had. Turning the plugin off could leave a part behind without saying so, and the setup card stayed on screen. A pasted handoff was passed on as if you had written it. A damaged number in a file could close the program.
+**Not faults:** some findings did not hold up. One needed two messages in the same millisecond. Among 8,154 real Claude messages, only the two halves of a typed command share a time.
+**What it cost:** with 100 MB on both sides, a message in Claude Code waits 0.30 seconds instead of 0.23 ([timings](relay-latency.md)). Ordinary messages still wait about 20 ms.
+**Limits:** one Mac, sample data and mock models. The installed app has not been measured again.
+
+## E25. Does going back use fewer tokens? (27 Dec)
+
+**Question:** on the same work, does returning to the existing conversations use fewer tokens than opening a new one at every switch?
+**Setup:** the small Python project of E16, Claude → Codex → Claude → Codex → Claude, then two more messages after a pause of 65 minutes. Three chains go back with the app’s own hook. Three open a new conversation each time with the app’s own import. All six ran at the same time, with Claude Sonnet and gpt-6.3-astra at medium, and without personal settings, connectors or skills. The last three messages ask six questions about what was said. [Script](scripts/return_tokens.py), [data](data/return-tokens.csv).
+**Result:** every chain answered 6 of 6 each time. The table shows tokens that did not come from the cache, all three runs each.
+
+| Message | Pause | Going back | New conversation | Median |
+| --- | --- | ---: | ---: | ---: |
+| 3, Claude, writes code | 20 s | 1,842 · 2,060 · 1,933 | 5,960 · 5,770 · 5,970 | 68% fewer |
+| 4, Codex, writes code | 8 s | 1,740 · 1,811 · 1,755 | 17,938 · 13,776 · 13,929 | 87% fewer |
+| 5, Claude, questions | 18 s | 1,493 · 1,480 · 1,513 | 5,102 · 5,094 · 5,119 | 71% fewer |
+| 6, Codex, questions | 65 min | 15,065 · 20,830 · 680 | 17,193 · 17,167 · 17,196 | 12% fewer |
+| 7, Claude, questions | 65 min | 19,656 · 19,842 · 19,944 | 7,241 · 7,188 · 7,228 | 2.7 times as many |
+
+**What it means:** the saving comes from the cache. Counting cached tokens too, going back used less in message 3 but more in messages 4 and 5, because the conversation is longer. After 65 minutes, Claude Code had to store the whole conversation again. In Codex, two of three runs had lost their cache as well.
+**Limits:** one small task on one Mac. New conversations are cheap here: nothing personal was loaded, and 9,588 tokens of Claude’s own start still came from the cache after the pause. With personal settings, E16 measured 65,000–88,000 tokens written for each new Claude conversation. Between a few seconds and 65 minutes, only E16 has data: both caches were still warm after 6 minutes. Tokens are not prices.
+**Decision:** going back stays what **Open in** does once the feature is on. After a long break, **Start a new session** uses fewer tokens in Claude Code, and the guide now says so.
+
 ## Open questions
 
 - Switch between two real Claude accounts and check that a Claude Code conversation resumes in both.

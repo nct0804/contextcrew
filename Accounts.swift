@@ -100,6 +100,21 @@ extension View {
     func settingRow() -> some View {
         padding(.horizontal, 12).padding(.vertical, 8).frame(minHeight: 36)
     }
+
+    // A switch in Settings.
+    func option(_ title: String, detail: String? = nil, error: String = "", isOn: Binding<Bool>) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Toggle(isOn: isOn) { Text(title).frame(maxWidth: .infinity, alignment: .leading) }
+                .toggleStyle(.switch).controlSize(.mini)
+            if let detail {
+                Text(detail).font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true).padding(.trailing, 40)
+            }
+            if !error.isEmpty {
+                Text(error).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+            }
+        }.settingRow()
+    }
 }
 
 // A card or tile that is itself the button.
@@ -227,6 +242,7 @@ struct Notice<Actions: View>: View {
 
 extension Client {
     var agentName: String { self == .codex ? "Codex" : "Claude Code" }
+    var other: Client { self == .codex ? .claude : .codex }
 
     func tint(_ scheme: ColorScheme) -> Color {
         switch self {
@@ -376,6 +392,8 @@ struct AccountsView: View {
     @State private var opening: String?
     @State private var sessionError = ""
     @State private var sessionRefresh = 0
+    // Kept here, because approving the plugin in Codex closes the popover.
+    @State private var returning: ReturnRequest?
     @State private var now = Date()
     private let tick = Timer.publish(every: 30, on: .main, in: .common).autoconnect()
 
@@ -705,20 +723,6 @@ struct AccountsView: View {
 
     private var separator: some View { Divider().padding(.horizontal, 12) }
 
-    private func option(_ title: String, detail: String? = nil, error: String = "", isOn: Binding<Bool>) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Toggle(isOn: isOn) { Text(title).frame(maxWidth: .infinity, alignment: .leading) }
-                .toggleStyle(.switch).controlSize(.mini)
-            if let detail {
-                Text(detail).font(.caption).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true).padding(.trailing, 40)
-            }
-            if !error.isEmpty {
-                Text(error).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
-            }
-        }.settingRow()
-    }
-
     private var preferences: some View {
         VStack(alignment: .leading, spacing: 20) {
             group("Usage") {
@@ -745,6 +749,12 @@ struct AccountsView: View {
                     .disabled(owner.requestingNotificationPermission)
             }
             group("Memory and privacy") {
+                // First, so that a missing approval shows without scrolling.
+                ReturnOption(plugins: owner.plugins, isVisible: owner.popoverOpen) {
+                    // A setup that waits in the list has nothing left to wait for.
+                    returning = nil
+                }
+                separator
                 option("Mask email addresses", isOn: $mask)
                 separator
                 option("Discover local sessions",
@@ -867,6 +877,11 @@ struct AccountsView: View {
         }.padding(12).panel()
     }
 
+    // Leaving the question is no answer, so nothing is opened and the next handoff asks again.
+    private func dropQuestion() {
+        if returning?.agreed == false { returning = nil }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             header
@@ -874,7 +889,7 @@ struct AccountsView: View {
                 ForEach(Section.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }.pickerStyle(.segmented).labelsHidden()
                 .frame(maxWidth: .infinity)
-                .onChange(of: section) { editing = nil; error = "" }
+                .onChange(of: section) { editing = nil; error = ""; dropQuestion() }
             if let editing, section == .settings {
                 ZStack {
                     Text("Account details").fontWeight(.semibold).accessibilityAddTraits(.isHeader)
@@ -890,9 +905,9 @@ struct AccountsView: View {
                 case .accounts: dashboard
                 case .sessions:
                     SessionsView(profiles: owner.profiles, claudeAccounts: owner.accounts(for: .claude),
-                                 queue: owner.queue, tasks: owner.tasks,
-                                 error: $sessionError, refresh: sessionRefresh, isVisible: owner.popoverOpen,
-                                 openClaudeSession: owner.openClaudeSession)
+                                 queue: owner.queue, tasks: owner.tasks, plugins: owner.plugins,
+                                 error: $sessionError, returning: $returning, refresh: sessionRefresh, isVisible: owner.popoverOpen,
+                                 openClaudeSession: owner.openClaudeSession).equatable()
                 case .settings: MarginScroll { preferences }.frame(maxHeight: 470)
                 }
             }
@@ -903,12 +918,22 @@ struct AccountsView: View {
         }.padding(Look.margin).frame(width: 410).fixedSize(horizontal: false, vertical: true)
             .background(Look.canvas(colorScheme))
             .tint(Look.accent(colorScheme))
-            .onAppear { now = Date(); owner.refreshUsage() }
             .onChange(of: owner.profiles.map(\.id)) { owner.refreshUsage() }
-            .onDisappear { editing = nil; section = .accounts; confirmClaude = false; error = "" }
+            // Not onAppear and onDisappear: a popover keeps its views, so those run once at most.
+            .onChange(of: owner.popoverOpen) {
+                if owner.popoverOpen {
+                    now = Date()
+                } else {
+                    dropQuestion()
+                    confirmClaude = false
+                    error = ""
+                }
+            }
             .onReceive(tick) { date in
+                // Setting the time draws everything again, also in a closed popover.
+                guard owner.isShowing else { return }
                 now = date
-                guard owner.isShowing, editing == nil, minutes > 0, !owner.refreshingUsage else { return }
+                guard editing == nil, minutes > 0, !owner.refreshingUsage else { return }
                 let resetDue = owner.usage.values.contains { snapshot in
                     [snapshot.short?.reset, snapshot.weekly?.reset].compactMap { $0 }
                         .contains { $0 > owner.usageRefreshStarted && $0 <= date }

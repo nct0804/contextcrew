@@ -189,9 +189,17 @@ final class CodexServer {
     private var notifications: [[String:Any]] = []
 
     // A separate home folder limits what the server finds outside CODEX_HOME, such as Claude transcripts to import.
-    init(root: URL, app: URL, home: URL? = nil, process: Process = Process()) {
+    convenience init(root: URL, app: URL, home: URL? = nil, process: Process = Process()) {
+        self.init(root: root, executable: Self.program(in: app), home: home, process: process)
+    }
+
+    static func program(in app: URL) -> URL {
+        app.appendingPathComponent("Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex")
+    }
+
+    init(root: URL, executable: URL, home: URL? = nil, process: Process = Process()) {
         self.process = process
-        process.executableURL = app.appendingPathComponent("Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex")
+        process.executableURL = executable
         process.arguments = ["app-server"]
         process.currentDirectoryURL = home ?? FileManager.default.homeDirectoryForCurrentUser
         var env = ProcessInfo.processInfo.environment
@@ -201,10 +209,14 @@ final class CodexServer {
         env["CODEX_HOME"] = root.path
         if let home { env["HOME"] = home.path }
         env.removeValue(forKey: "CODEX_SQLITE_HOME")
+        // Installed with npm, Codex needs the Node.js beside it.
+        env["PATH"] = (env["PATH"] ?? "/usr/bin:/bin") + ":" + executable.deletingLastPathComponent().path
         process.environment = env
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
         process.standardInput = input
+        // Writing to a server that has already ended must fail instead of ending the app.
+        _ = fcntl(input.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
     }
 
     func identity(home: URL) throws -> (identity: CodexIdentity?, plan: String?, paidUntil: Date?) {
