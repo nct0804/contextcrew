@@ -44,11 +44,7 @@ struct LocalSession: Identifiable {
 
     // Codex puts the time in its version 7 IDs, which survives compressing or copying the file. Reads the disk otherwise.
     var started: Date? {
-        let bytes = withUnsafeBytes(of: uuid.uuid) { Array($0) }
-        if bytes[6] >> 4 == 7 {
-            return Date(timeIntervalSince1970: Double(bytes[..<6].reduce(UInt64(0)) { $0 << 8 | UInt64($1) }) / 1_000)
-        }
-        return try? file.resourceValues(forKeys: [.creationDateKey]).creationDate
+        uuid.madeAt ?? (try? file.resourceValues(forKeys: [.creationDateKey]).creationDate)
     }
 
     static func isAvailable(_ path: URL) -> Bool {
@@ -100,6 +96,9 @@ struct LocalSession: Identifiable {
         return URL(string: "codex://threads/\(uuid.uuidString.lowercased())")
     }
 
+    // Codex Desktop shows only the sessions in its usual folder.
+    var opensInDesktop: Bool { home.client == .claude || codexDesktopLink != nil }
+
     // Only the canonical workspace and exact provider session ID enter the command.
     func resumeScript(executable: URL) -> String {
         let arguments = home.client == .codex ? ["resume", uuid.uuidString.lowercased()] : ["--resume", uuid.uuidString.lowercased()]
@@ -120,6 +119,14 @@ struct LocalSession: Identifiable {
         "'" + argument.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
 
+    // Going back in Codex starts another file. This one then still holds what the user took back.
+    var isReplaced: Bool {
+        guard home.client == .codex, !compressed, let own = Transcript.codexName(file.lastPathComponent) else { return false }
+        let name = uuid.uuidString.lowercased()
+        let newest = Transcript.codexFile(in: home.directory, where: { $0.contains(name) && Transcript.codexName($0)?.id == uuid }, from: uuid)
+        return newest.flatMap { Transcript.codexName($0.lastPathComponent) }.map { $0.revision > own.revision } ?? false
+    }
+
     func validateForContinuation() throws {
         guard !ambiguous else { throw DesktopFailure("More than one transcript has this session ID in the same store.") }
         guard workspaceAvailable else {
@@ -131,13 +138,15 @@ struct LocalSession: Identifiable {
             unchanged = lstat(file.path, &info) == 0 && (info.st_mode & S_IFMT) == S_IFREG
         } else {
             let current = SessionDiscovery.read(file, in: home, includeTitle: false)
-            unchanged = current?.uuid == uuid && current?.workspace.path == workspace.path
+            unchanged = current?.uuid == uuid && current?.workspace.path == workspace.path && !isReplaced
         }
         guard unchanged else { throw DesktopFailure("This session changed on disk. Refresh Sessions and try again.") }
     }
 
-    @MainActor func handoff(to destination: Client, task: UUID? = nil) async throws {
-        guard destination != home.client else { return }
+    // Returns the new session, unless only a prompt could be prepared.
+    @discardableResult
+    @MainActor func handoff(to destination: Client, task: TaskRecord, homes: [SessionHome]) async throws -> SessionRef? {
+        guard destination != home.client else { return nil }
         guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: destination.bundleID) else {
             throw DesktopFailure("Install \(destination.title) Desktop to continue there.")
         }
@@ -145,25 +154,42 @@ struct LocalSession: Identifiable {
             .filter({ !$0.isTerminated }).count <= 1 else {
             throw DesktopFailure("Leave one \(destination.title) Desktop instance open before continuing.")
         }
-        let link = try await Task.detached(priority: .userInitiated) {
-            let handoff = try SessionDiscovery.handoff(for: self)
+        let (link, made) = try await Task.detached(priority: .userInitiated) { () -> (URL, SessionRef?) in
+            let handoff = try Return.content(of: self, task: task, homes: homes)
             // The conversation opens as earlier turns. A prompt still works if that fails, for example after an update.
-            if destination == .codex, let thread = try? CodexImport.run(handoff, task: task, app: app) {
-                return URL(string: "codex://threads/\(thread.uuidString.lowercased())")!
+            if destination == .codex, let thread = try? CodexImport.run(handoff, task: task.id, app: app) {
+                return (URL(string: "codex://threads/\(thread.uuidString.lowercased())")!, SessionRef(client: .codex, uuid: thread))
             }
             if destination == .claude, let claude = ClaudeImport.executable(),
-               let session = try? ClaudeImport.run(handoff, task: task, executable: claude) {
-                return ClaudeImport.link(session)
+               let session = try? ClaudeImport.run(handoff, task: task.id, executable: claude) {
+                return (ClaudeImport.link(session), SessionRef(client: .claude, uuid: session))
             }
-            return try SessionDiscovery.link(handoff, to: destination, task: task)
+            return (try SessionDiscovery.link(handoff, to: destination, task: task.id), nil)
         }.value
         try validateForContinuation()
+        try await Self.openLink(link, in: app, client: destination)
+        return made
+    }
+
+    @MainActor private static func openLink(_ link: URL, in app: URL, client: Client) async throws {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             NSWorkspace.shared.open([link], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration()) { _, error in
-                if error != nil { continuation.resume(throwing: DesktopFailure("Couldn’t open \(destination.title) Desktop.")) }
+                if error != nil { continuation.resume(throwing: DesktopFailure("Couldn’t open \(client.title) Desktop.")) }
                 else { continuation.resume() }
             }
         }
+    }
+
+    // Goes back to this session in its Desktop app, where the user types the next message.
+    @MainActor func reopen(openClaudeSession: @MainActor (LocalSession) async throws -> Bool) async throws {
+        try validateForContinuation()
+        let client = home.client
+        if client == .claude, try await openClaudeSession(self) { return }
+        guard let link = client == .codex ? codexDesktopLink : ClaudeImport.link(uuid),
+              let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: client.bundleID) else {
+            throw DesktopFailure("Install \(client.title) Desktop to continue there.")
+        }
+        try await Self.openLink(link, in: app, client: client)
     }
 
     @MainActor func resume(openClaudeSession: @MainActor (LocalSession) async throws -> Bool) async throws {
@@ -266,7 +292,7 @@ struct HandoffPrompt {
 
     // The prompt, and the parts of the conversation it passes on.
     static func excerpts(request: String?, messages: [(role: String, text: String)], task: UUID?,
-                         worktreeRemoved: Bool = false, branch: String? = nil)
+                         worktreeRemoved: Bool = false, branch: String? = nil, limit: Int = 14_000)
         -> (text: String, request: String?, messages: [(role: String, text: String)]) {
         let opening = (introduction + (messages.contains { $0.role == "summary" } ? [summaryNote] : [])
             + (worktreeRemoved ? [movedNote(branch: branch)] : [])).joined(separator: "\n")
@@ -282,7 +308,7 @@ struct HandoffPrompt {
             """ + (task.map { "\n\n" + TaskStore.marker($0) } ?? "")
         }
         // Claude Desktop cuts a prompt at 14,336 UTF-16 units. Staying below that keeps the closing marker.
-        let kept = kept(messages, room: 14_000 - prompt("", gap: true).utf16.count)
+        let kept = kept(messages, room: limit - prompt("", gap: true).utf16.count)
         let recent = messages.indices.compactMap { index in
             kept[index].map { (role: messages[index].role, text: $0.text(messages[index], gap: index + 1 < messages.count && kept[index + 1] == nil)) }
         }
@@ -564,9 +590,7 @@ enum SessionDiscovery {
     }
 
     private static func compressedRollout(_ file: URL, titles: [UUID:String]) -> Rollout? {
-        let name = file.deletingPathExtension()
-        let stem = name.deletingPathExtension().lastPathComponent
-        guard name.pathExtension == "jsonl", stem.hasPrefix("rollout-"), let id = UUID(uuidString: String(stem.suffix(36))),
+        guard file.deletingPathExtension().pathExtension == "jsonl", let id = Transcript.codexName(file.lastPathComponent)?.id,
               let info = try? file.resourceValues(forKeys: fileKeys),
               info.isRegularFile == true, info.isSymbolicLink == false else { return nil }
         return Rollout(id: id, file: canonical(file), updated: info.contentModificationDate ?? .distantPast, title: titles[id])
@@ -600,14 +624,14 @@ enum SessionDiscovery {
             // Attributes are read before the file, so a change in between is noticed next time.
             guard let info = try? file.resourceValues(forKeys: fileKeys),
                   let updated = info.contentModificationDate, let size = info.fileSize else { return nil }
-            let title = UUID(uuidString: String(file.deletingPathExtension().lastPathComponent.suffix(36))).flatMap { codexTitles[$0] }
+            let title = Transcript.codexName(file.lastPathComponent).flatMap { codexTitles[$0.id] }
             if let known = lock.withLock({ entries[file] }), known.updated == updated, known.size == size,
                known.includeTitle == includeTitle, known.codexTitle == title, known.session.map({ $0.home == home }) ?? true {
                 return known.session
             }
             let session = read(file, in: home, includeTitle: includeTitle, codexTitles: codexTitles)
             // A file that can’t be read right now may be readable at the next refresh, without having changed.
-            guard session != nil || prefix(of: file, count: 1) != nil else { return nil }
+            guard session != nil || Transcript.read(file, count: 1) != nil else { return nil }
             lock.withLock {
                 entries[file] = Entry(updated: updated, size: size, includeTitle: includeTitle, codexTitle: title, session: session)
             }
@@ -648,8 +672,24 @@ enum SessionDiscovery {
                 if let session = reads.session(file, in: home, includeTitle: includeTitles, codexTitles: titles) { sessions.append(session) }
             }
         }
+        if home.client == .codex { sessions = newestRevisions(sessions) }
         // Keep readable sessions even if a nested directory was inaccessible.
         return failed && sessions.isEmpty ? nil : sessions
+    }
+
+    // Going back in Codex starts another file for the same session. The task may be named only in the first one.
+    private static func newestRevisions(_ sessions: [LocalSession]) -> [LocalSession] {
+        func revision(_ session: LocalSession) -> String { Transcript.codexName(session.file.lastPathComponent)?.revision ?? "" }
+        // Without two files for one session there is nothing to choose, which is quicker to see than reading every name.
+        guard Set(sessions.map(\.uuid)).count < sessions.count, sessions.contains(where: { !revision($0).isEmpty }) else { return sessions }
+        return Dictionary(grouping: sessions, by: \.uuid).values.flatMap { files -> [LocalSession] in
+            let newest = files.map(revision).max()!
+            return files.filter { revision($0) == newest }.map {
+                var session = $0
+                session.handoffTask = session.handoffTask ?? files.lazy.compactMap(\.handoffTask).first
+                return session
+            }
+        }
     }
 
     private struct Header: Decodable {
@@ -725,7 +765,7 @@ enum SessionDiscovery {
         var titles: [UUID:String] = [:]
         let indexes = [store.deletingLastPathComponent(), home.directory]
         for folder in indexes {
-            guard let data = prefix(of: folder.appendingPathComponent("session_index.jsonl"), count: 2 * 1_024 * 1_024) else { continue }
+            guard let data = Transcript.read(folder.appendingPathComponent("session_index.jsonl"), count: 2 * 1_024 * 1_024) else { continue }
             for line in data.split(separator: 10) {
                 if let entry = try? JSONDecoder().decode(CodexTitle.self, from: Data(line)) {
                     titles[entry.id] = entry.thread_name
@@ -739,22 +779,21 @@ enum SessionDiscovery {
                      codexTitles: [UUID:String] = [:]) -> LocalSession? {
         guard let info = try? file.resourceValues(forKeys: fileKeys),
               info.isRegularFile == true, info.isSymbolicLink == false,
-              let data = prefix(of: file, count: home.client == .codex ? 512 * 1_024 : 256 * 1_024) else { return nil }
+              let data = Transcript.read(file, count: home.client == .codex ? 512 * 1_024 : 256 * 1_024) else { return nil }
         let name = file.deletingPathExtension().lastPathComponent
-        guard let id = UUID(uuidString: String(name.suffix(36))) else { return nil }
+        guard let id = home.client == .codex ? Transcript.codexName(file.lastPathComponent)?.id : UUID(uuidString: name) else { return nil }
         let lines = data.split(separator: 10)
         let decoder = JSONDecoder()
         let cwd: String
         var title: String?
         if home.client == .codex {
-            guard name.hasPrefix("rollout-"), let line = lines.first,
+            guard let line = lines.first,
                   let header = try? decoder.decode(Header.self, from: Data(line)),
                   header.type == "session_meta", let meta = header.payload, meta.id == id,
                   !meta.generated else { return nil }
             cwd = meta.cwd
             title = codexTitles[id]
         } else {
-            guard name.count == 36 else { return nil }
             var workspace: String?
             var prompt: String?
             for line in lines.prefix(80) {
@@ -909,19 +948,17 @@ enum SessionDiscovery {
     }
 
     // The list reads only the start of a transcript. The title the user gave last can be further on.
-    private static func transcriptMessages(_ session: LocalSession, title: inout String?) throws -> [(role: String, text: String)] {
-        let fd = open(session.file.path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
-        guard fd >= 0 else { throw DesktopFailure("Couldn’t read this conversation.") }
-        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
-        defer { try? handle.close() }
-        var info = stat()
-        guard fstat(fd, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG else {
-            throw DesktopFailure("Couldn’t read this conversation.")
-        }
-
+    // Reads the given lines when only the later messages are needed. The times are as the client wrote them.
+    static func transcriptMessages(_ session: LocalSession, title: inout String?, times stamps: UnsafeMutablePointer<[String]>? = nil,
+                                   lines given: [Data]? = nil, isStart: Bool = true) throws -> [(role: String, text: String)] {
         // Earlier requests can be anywhere, so the whole conversation is read.
+        var lines = given ?? []
+        if given == nil {
+            try Transcript.backwards(session) { line, _ in lines.append(line); return true }
+            lines.reverse()
+        }
         var messages: [(role: String, text: String)] = [], times: [String] = []
-        var hasRequest = false
+        var hasRequest = !isStart
         var question: String?
         func addQuestion() {
             guard let asked = question else { return }
@@ -930,10 +967,10 @@ enum SessionDiscovery {
             if !messages[last].text.hasSuffix("?") { messages[last].text += "\n\n" + asked }
         }
         let codexMessage = Array("event_msg".utf8)
-        for line in (try handle.read(upToCount: Int(info.st_size)) ?? Data()).split(separator: 10) {
+        for line in lines {
             // Most of a Codex transcript is tool output, which takes long to decode.
             if session.home.client == .codex,
-               !line.withUnsafeBytes({ memmem($0.baseAddress!, $0.count, codexMessage, codexMessage.count) != nil }) { continue }
+               Transcript.position(codexMessage, in: line) == nil { continue }
             autoreleasepool {
                 guard let record = (try? JSONSerialization.jsonObject(with: Data(line))) as? [String: Any] else { return }
                 if session.home.client == .claude, let call = closingCall(record) { question = call["ask"] as? String }
@@ -969,6 +1006,7 @@ enum SessionDiscovery {
             }
         }
         addQuestion()
+        stamps?.pointee = times
         return messages
     }
 
@@ -994,6 +1032,7 @@ enum SessionDiscovery {
     private static func handoffMessage(_ record: [String: Any], client: Client, id: UUID) -> (role: String, text: String)? {
         let role: String
         let content: Any?
+        var hasFile = false
         if client == .claude {
             guard let type = record["type"] as? String,
                   record["isSidechain"] as? Bool != true, record["isMeta"] as? Bool != true,
@@ -1002,7 +1041,7 @@ enum SessionDiscovery {
             if type == "attachment" {
                 // What the user sends while Claude is working is stored only here.
                 guard let queued = record["attachment"] as? [String: Any], queued["type"] as? String == "queued_command",
-                      (queued["origin"] as? [String: Any])?["kind"] as? String == "human" else { return nil }
+                      queued["commandMode"] as? String ?? "prompt" == "prompt", !isWrittenByClaude(queued) else { return nil }
                 role = "user"
                 content = queued["prompt"]
             } else {
@@ -1017,6 +1056,7 @@ enum SessionDiscovery {
             case "user_message":
                 role = "user"
                 content = payload["message"]
+                hasFile = ["images", "local_images"].contains { (payload[$0] as? [Any])?.isEmpty == false }
             case "agent_message":
                 role = "assistant"
                 content = payload["message"]
@@ -1029,8 +1069,16 @@ enum SessionDiscovery {
                 return nil
             }
         }
-        return message(role, content)
+        hasFile = hasFile || (content as? [[String: Any]] ?? []).contains {
+            ["image", "document", "local_image", "localimage"].contains(($0["type"] as? String ?? "").lowercased())
+        }
+        let text = message(role, content)
+        // Only a note can go on, but without it an answer such as "make it look like this" says nothing.
+        guard role == "user", hasFile else { return text }
+        return (role, [text?.text, fileNote].compactMap { $0 }.joined(separator: "\n"))
     }
+
+    static let fileNote = "[An image or file was attached here. It was not passed on.]"
 
     // What the user chose in a question dialog is stored as the result of a tool.
     private static func choices(_ record: [String: Any]) -> String? {
@@ -1048,18 +1096,225 @@ enum SessionDiscovery {
         }.joined(separator: "\n"))
             .replacingOccurrences(of: "(?s)<system-reminder>.*?</system-reminder>", with: "", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        // Commands such as /model are meant for Claude itself.
-        guard !text.isEmpty, !["<system-reminder>", "<command-name>", "<local-command-"].contains(where: text.hasPrefix) else { return nil }
+        // Commands such as /model are meant for Claude itself. It also notes shell commands and an interrupted turn this way.
+        guard !text.isEmpty, !["<system-reminder>", "<command-name>", "<local-command-", "<bash-", "[Request interrupted by user"]
+            .contains(where: text.hasPrefix) else { return nil }
+        // The user's own commands and skills are requests.
+        if role == "user", text.hasPrefix("<command-message>") {
+            func part(_ tag: String) -> String? {
+                guard let start = text.range(of: "<\(tag)>"), let end = text.range(of: "</\(tag)>", range: start.upperBound..<text.endIndex) else { return nil }
+                return String(text[start.upperBound..<end.lowerBound])
+            }
+            if let name = part("command-name") { return (role, [name, part("command-args") ?? ""].joined(separator: " ").trimmingCharacters(in: .whitespaces)) }
+        }
         return (role, text)
     }
+}
 
-    private static func prefix(of file: URL, count: Int) -> Data? {
+// A transcript as the conversation stands now. What the user took back stays on disk, but is no longer part of it.
+struct Transcript {
+    // Codex names a file after its session. Going back starts another file, with an ID of its own at the end.
+    static func codexName(_ file: String) -> (id: UUID, revision: String)? {
+        // The list reads every name at each refresh, and searching a name that came from a URL is slow.
+        var file = file
+        file.makeContiguousUTF8()
+        guard file.hasPrefix("rollout-"), let end = file.firstRange(of: ".jsonl") else { return nil }
+        let parts = file[..<end.lowerBound].split(separator: "_", maxSplits: 1)
+        guard let id = UUID(uuidString: String(parts[0].suffix(36))) else { return nil }
+        return (id, parts.count == 2 ? String(parts[1]) : "")
+    }
+
+    // Anything but a regular file could keep the reader waiting.
+    static func read(_ file: URL, count: Int = .max) -> Data? {
         let fd = open(file.path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
         guard fd >= 0 else { return nil }
         let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
         defer { try? handle.close() }
         var info = stat()
         guard fstat(fd, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG else { return nil }
-        return try? handle.read(upToCount: count)
+        return try? handle.read(upToCount: min(max(count, 0), Int(info.st_size))) ?? Data()
+    }
+
+    // The file of a Codex session, or of the revision that has this ID. The newest one, if there are more.
+    static func codexFile(in home: URL, where matches: (String) -> Bool, from id: UUID) -> URL? {
+        var found: (name: String, file: URL)?
+        func look(in folder: URL) {
+            for name in names(folder) where matches(name) {
+                let revision = codexName(name)?.revision ?? ""
+                if let found, (codexName(found.name)?.revision ?? "", found.name.hasSuffix(".zst") ? 0 : 1) >= (revision, name.hasSuffix(".zst") ? 0 : 1) { continue }
+                found = (name, folder.appendingPathComponent(name))
+            }
+        }
+        // Codex files a session under the local day it began, and a revision under a later one.
+        var first = ""
+        if let made = id.madeAt {
+            let day = DateFormatter()
+            day.locale = Locale(identifier: "en_US_POSIX")
+            day.dateFormat = "yyyy/MM/dd"
+            first = day.string(from: made.addingTimeInterval(-86_400))
+        }
+        let sessions = home.appendingPathComponent("sessions")
+        for year in names(sessions) where year >= first.prefix(4) {
+            for month in names(sessions.appendingPathComponent(year)) where year + "/" + month >= first.prefix(7) {
+                let folder = sessions.appendingPathComponent(year).appendingPathComponent(month)
+                for day in names(folder) where year + "/" + month + "/" + day >= first { look(in: folder.appendingPathComponent(day)) }
+            }
+        }
+        // Archiving moves the file, but what was said there still counts.
+        look(in: home.appendingPathComponent("archived_sessions"))
+        return found?.file
+    }
+
+    static func names(_ folder: URL) -> [String] { (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [] }
+
+    static func position(_ needle: [UInt8], in line: Data) -> Int? {
+        line.withUnsafeBytes { bytes in
+            guard let base = bytes.baseAddress, let hit = memmem(base, bytes.count, needle, needle.count) else { return nil }
+            return base.distance(to: UnsafeRawPointer(hit))
+        }
+    }
+
+    static func record(_ line: Data) -> [String: Any]? { (try? JSONSerialization.jsonObject(with: line)) as? [String: Any] }
+
+    // Lines from the end backwards, because what is new is at the end of a long file. The body returns false to stop.
+    static func backwards(_ data: Data, _ body: (Data) -> Bool) {
+        let ends = data.withUnsafeBytes { bytes in
+            var ends = [-1], from = 0
+            while from < bytes.count, let hit = memchr(bytes.baseAddress! + from, 10, bytes.count - from) {
+                from = bytes.baseAddress!.distance(to: UnsafeRawPointer(hit)) + 1
+                ends.append(from - 1)
+            }
+            return ends.last == bytes.count - 1 ? ends : ends + [bytes.count]
+        }
+        for index in ends.indices.dropFirst().reversed() where ends[index] > ends[index - 1] + 1 {
+            if !body(data[(data.startIndex + ends[index - 1] + 1)..<(data.startIndex + ends[index])]) { return }
+        }
+    }
+
+    // Every line of the conversation, newest first. A line is copied if the session was forked from another one that had it.
+    static func backwards(_ session: LocalSession, _ body: (_ line: Data, _ copied: Bool) -> Bool) throws {
+        guard !session.compressed, let data = read(session.file) else { throw DesktopFailure("Couldn’t read this conversation.") }
+        if session.home.client == .claude { return claude(data) { body($0, false) } }
+        try codex(data, session, body)
+    }
+
+    // Each message names the one before it. The newest message, or a note that the user went back, says where to begin.
+    private static func claude(_ data: Data, _ body: (Data) -> Bool) {
+        let key = Array(#""uuid":""#.utf8), rewound = Array(#""rewound":true"#.utf8), answers = Array(#""answers":"#.utf8)
+        let start = Array(#"{"parentUuid":""#.utf8)
+        var next: [UInt8]?, began = false, unlinked = false, stopped = false, child: Data?
+        var passed: [Data] = [], replies: [String: [Data]] = [:]
+        backwards(data) { line in
+            let hit = position(key, in: line)
+            var isNext = false, decoded: [String: Any]?
+            if let next, let hit {
+                if position(key, in: line.dropFirst(hit + key.count)) == nil {
+                    isNext = line.dropFirst(hit).starts(with: next)
+                } else if position(next, in: line) != nil {
+                    // A record can quote another one, with its ID.
+                    decoded = record(line)
+                    isNext = decoded?["uuid"] as? String == String(decoding: next.dropFirst(key.count), as: UTF8.self)
+                }
+            }
+            guard isNext || !unlinked && hit != nil else {
+                if !began, position(rewound, in: line) != nil, let note = record(line), note["rewound"] as? Bool == true {
+                    began = true
+                    next = (note["leafUuid"] as? String).map { key + Array($0.utf8) }
+                }
+                stopped = !body(line)
+                return !stopped
+            }
+            if began, !isNext {
+                passed.append(line)
+                // Tools can run side by side. Then only one of their results is followed by the next message.
+                if position(answers, in: line) != nil, let parent = record(line)?["parentUuid"] as? String { replies[parent, default: []].append(line) }
+                return true
+            }
+            let id: String
+            // Decoding every line of a long conversation would take most of the time.
+            if isNext, decoded == nil, line.starts(with: start), line.dropFirst(start.count + 36).starts(with: Array(#"","isSidechain":false,"#.utf8)) {
+                id = String(decoding: next!.dropFirst(key.count), as: UTF8.self)
+                next = key + line.dropFirst(start.count).prefix(36)
+            } else {
+                guard let record = decoded ?? record(line), let uuid = record["uuid"] as? String, record["isSidechain"] as? Bool != true else { return true }
+                id = uuid
+                // Compacting starts over, and keeps the way back under another name.
+                next = (record["parentUuid"] as? String ?? record["logicalParentUuid"] as? String).map { key + Array($0.utf8) }
+                unlinked = record["parentUuid"] == nil && next == nil
+            }
+            began = true
+            passed = []
+            // An answer beside the user's own next step was taken back. Beside another tool, it was not.
+            if let answered = replies.removeValue(forKey: id), let child, record(child)?["type"] as? String == "assistant" {
+                for reply in answered where !stopped { stopped = !body(reply) }
+            }
+            child = line
+            if !stopped { stopped = !body(line) }
+            return !stopped
+        }
+        // A damaged file does not say what was taken back, so everything before the gap stays.
+        if !stopped, next != nil { _ = passed.allSatisfy(body) }
+    }
+
+    // Going back starts a new file that names the older one and how much of it still counts. A fork can do the same.
+    private static func codex(_ data: Data, _ session: LocalSession, _ body: (Data, Bool) -> Bool) throws {
+        let rolledBack = Array("thread_rolled_back".utf8), said = Array(#""user_message""#.utf8)
+        var data = data, file = session.file, copied = false, dropped = 0, seen: Set<String> = []
+        while seen.insert(file.lastPathComponent).inserted {
+            let first = data.prefix { $0 != 10 }
+            let meta = record(first)?["payload"] as? [String: Any], base = meta?["history_base"] as? [String: Any]
+            copied = copied || codexName(file.lastPathComponent)?.id != session.uuid
+            // Otherwise a fork begins with a copy of all lines, dated when it was made. The IDs of its turns are older.
+            var own = data.startIndex
+            if base == nil, meta?["forked_from_id"] is String, let made = session.uuid.madeAt { own = firstTurn(in: data, since: made) }
+            var stopped = false
+            backwards(data) { line in
+                // Older versions of Codex went back within the file, and noted it in a short line.
+                if line.count < 1_000, position(rolledBack, in: line) != nil, let payload = record(line)?["payload"] as? [String: Any],
+                   payload["type"] as? String == "thread_rolled_back" {
+                    // A damaged number must not end the program.
+                    dropped += min(max(payload["num_turns"] as? Int ?? 0, 0), 1_000_000)
+                    return true
+                }
+                if dropped > 0 {
+                    if position(said, in: line) != nil, (record(line)?["payload"] as? [String: Any])?["type"] as? String == "user_message" { dropped -= 1 }
+                    return true
+                }
+                stopped = !body(line, copied || line.startIndex < own)
+                return !stopped
+            }
+            guard !stopped, let base, base["thread_id"] is String, base["end_byte_offset"] is Int else { return }
+            guard let earlier = earlier(base, in: session.home.directory) else { throw DesktopFailure("Couldn’t read the start of this conversation.") }
+            (file, data) = earlier
+        }
+    }
+
+    // The file a Codex session continues, and the part of it that still counts.
+    static func earlier(_ base: [String: Any], in home: URL) -> (file: URL, kept: Data)? {
+        guard let name = base["thread_id"] as? String, let id = UUID(uuidString: name), let size = base["end_byte_offset"] as? Int,
+              let file = codexFile(in: home, where: { $0.hasSuffix(name + ".jsonl") }, from: id), let kept = read(file, count: size) else { return nil }
+        return (file, kept)
+    }
+
+    private static func firstTurn(in data: Data, since: Date) -> Int {
+        let started = Array(#""task_started""#.utf8)
+        var rest = data
+        while let hit = position(started, in: rest) {
+            let start = rest[..<(rest.startIndex + hit)].lastIndex(of: 10).map { $0 + 1 } ?? rest.startIndex
+            let end = rest[(rest.startIndex + hit)...].firstIndex(of: 10) ?? rest.endIndex
+            let turn = ((record(rest[start..<end])?["payload"] as? [String: Any])?["turn_id"] as? String).flatMap(UUID.init(uuidString:))
+            if let made = turn?.madeAt, made >= since { return start }
+            rest = rest[end...]
+        }
+        return data.endIndex
+    }
+}
+
+extension UUID {
+    // Version 7 IDs begin with the time they were made.
+    var madeAt: Date? {
+        let bytes = withUnsafeBytes(of: uuid) { Array($0) }
+        guard bytes[6] >> 4 == 7 else { return nil }
+        return Date(timeIntervalSince1970: Double(bytes[..<6].reduce(UInt64(0)) { $0 << 8 | UInt64($1) }) / 1_000)
     }
 }

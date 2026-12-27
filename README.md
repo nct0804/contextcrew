@@ -59,6 +59,13 @@ Thinking about a second plan? Read [what providers allow](#am-i-allowed) first. 
 
 Conversations you hand over stay linked, numbered from the original to the latest.
 
+**Switching back and forth?** From the next version, Contextcrew offers to keep using the same two conversations the second time you hand over. It adds a small plugin to Claude Code and Codex, which you approve once in Codex. From then on you just switch windows and type: what’s new in the other conversation goes with your next message.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/charts/return-dark.svg">
+  <img src="docs/charts/return-light.svg" width="100%" alt="Ten messages alternate between one Claude Code and one Codex conversation, nine handoffs in total. Every fact asked for was right: 3 of 3, 2 of 2, 1 of 1, 3 of 3, 2 of 2, 2 of 2, 1 of 1, 2 of 2, and 13 of 13 at the end.">
+</picture>
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/charts/flow-dark.svg">
   <img src="docs/charts/flow-light.svg" width="100%" alt="From a 137 MB Codex conversation with 159 messages, your goal, what you asked and decided, and the latest messages move to a Claude session of 44 turns in 2.5 seconds. Tool output stays behind. You type your next request.">
@@ -105,7 +112,7 @@ Each account shows how much of its 5-hour and weekly limits is used and when the
 
 ## Private by design
 
-There is no Contextcrew account and no Contextcrew server. Contextcrew reads your conversations on your Mac, and they reach a provider only when you continue one in its agent. The code is open for you to check.
+There is no Contextcrew account and no Contextcrew server. Contextcrew reads your conversations on your Mac, and they reach a provider only when you continue one in its agent. If you let it keep linked conversations up to date, each message you send in one also carries what’s new in the others, until you turn that off. The code is open for you to check.
 
 ## Benchmarks
 
@@ -126,9 +133,9 @@ Handing work over is easy to claim and hard to check. So we asked the next agent
   <img src="docs/charts/idle-light.svg" width="100%" alt="Processor use over 72 seconds. Last build: 17.45% of a core open, 19.12% closed, 190 MB of memory at peak. This release: 0.16% open, 0.03% closed, 53 MB.">
 </picture>
 
-**What these numbers don’t show.** The tests ran on one Mac, mostly once each, so read them as direction rather than statistics. A conversation that opens ready to use costs slightly more on its first turn than a pasted message: 6.2 instead of 4.9 credits in Codex, $0.31 instead of $0.27 in Claude.
+**What these numbers don’t show.** The tests ran on one Mac, mostly once each, so read them as direction rather than statistics. The 0.03% is a fresh start. In daily use we measured [about 0.3%](benchmarks/recheck.md#processor-use-with-the-window-closed) while the closed window kept redrawing its list. The next version no longer does that. A conversation that opens ready to use costs slightly more on its first turn than a pasted message: 6.2 instead of 4.9 credits in Codex, $0.31 instead of $0.27 in Claude.
 
-The [benchmark report](benchmarks/README.md) has all 19 experiments, including the ones that failed, with the measurements and the scripts behind them.
+The [benchmark report](benchmarks/README.md) has all 25 experiments, including the ones that failed, with the measurements and the scripts behind them.
 
 ## Install
 
@@ -214,7 +221,7 @@ Moving to the other agent does not. If the agent is in the middle of a turn, Con
 <details>
 <summary><strong>Does it change or delete my conversations?</strong></summary>
 
-No. A handoff creates a new conversation and leaves the original as it was. Accounts of the same agent share one set of local conversations, so if you edit or delete one yourself, that applies to all of them.
+No. A handoff creates a new conversation and leaves the original as it was. If you let Contextcrew keep linked conversations up to date, it adds what’s new to the message you send there. Accounts of the same agent share one set of local conversations, so if you edit or delete one yourself, that applies to all of them.
 
 </details>
 
@@ -295,7 +302,7 @@ Not yet. Today Contextcrew supports Claude Code and Codex on macOS 14 or later. 
 <details>
 <summary><strong>How do I uninstall it?</strong></summary>
 
-Quit Contextcrew from **Settings** and move it to the Trash. The guide explains how to [remove saved accounts and data](docs/guide.md#update-and-uninstall) too.
+If you turned on **Keep linked conversations up to date** in **Settings**, turn it off first, which removes the plugin from both agents. Then quit Contextcrew from **Settings** and move it to the Trash. The guide explains how to [remove saved accounts and data](docs/guide.md#update-and-uninstall) too.
 
 </details>
 

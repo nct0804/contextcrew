@@ -17,6 +17,8 @@ struct TaskRecord: Codable, Identifiable, Equatable {
     var sessions: [SessionRef]
     let created: Date
     var updated: Date
+    // Sessions the user took out. Their transcripts still name the task, so they must not join again.
+    var left: [SessionRef]?
 
     // A handoff that was opened but never sent leaves its source session alone here.
     var isLinked: Bool { sessions.count > 1 }
@@ -115,6 +117,29 @@ struct TaskRecord: Codable, Identifiable, Equatable {
         return updated[index]
     }
 
+    // A handoff knows the session it made, so the link does not wait for the next scan.
+    func join(_ session: SessionRef, to task: UUID) {
+        load()
+        guard let index = tasks.firstIndex(where: { $0.id == task }), !tasks.contains(where: { $0.sessions.contains(session) }) else { return }
+        tasks[index].sessions.append(session)
+        tasks[index].updated = now()
+        save()
+    }
+
+    // The session stays where it is, but no longer shares a task with the others.
+    // The hook reads the file, so the session has left only once that is saved.
+    func leave(_ session: LocalSession) {
+        load()
+        let earlier = tasks
+        let ref = SessionRef(session)
+        guard let index = tasks.firstIndex(where: { $0.isLinked && $0.sessions.contains(ref) }) else { return }
+        tasks[index].sessions.removeAll { $0 == ref }
+        tasks[index].left = (tasks[index].left ?? []) + [ref]
+        guard !save() else { return }
+        tasks = earlier
+        report("Couldn’t unlink this session, because linked sessions can’t be saved. It may still share what’s new.")
+    }
+
     // Associates sessions that started from a handoff with their task.
     func reconcile(with sessions: [LocalSession]) {
         var linked = Set(tasks.flatMap(\.sessions))
@@ -126,6 +151,7 @@ struct TaskRecord: Codable, Identifiable, Equatable {
         for session in candidates.sorted(by: { ($0.updated, $0.file.path) < ($1.updated, $1.file.path) }) {
             guard let index = updated.firstIndex(where: { $0.id == session.handoffTask }),
                   updated[index].project == session.project.path,
+                  updated[index].left?.contains(SessionRef(session)) != true,
                   linked.insert(SessionRef(session)).inserted else { continue }
             updated[index].sessions.append(SessionRef(session))
             updated[index].updated = now()
@@ -154,7 +180,10 @@ struct TaskRecord: Codable, Identifiable, Equatable {
         }
     }
 
-    private static func decode(_ data: Data) throws -> [TaskRecord] {
+    // For the hook, which only reads.
+    nonisolated static func read(_ data: Data) -> [TaskRecord] { (try? decode(data)) ?? [] }
+
+    nonisolated private static func decode(_ data: Data) throws -> [TaskRecord] {
         let decoder = JSONDecoder()
         guard try decoder.decode(Format.self, from: data).version == Archive.version else {
             throw DesktopFailure("Linked sessions were saved by another version of Contextcrew. New links last until Contextcrew quits.")
@@ -163,8 +192,9 @@ struct TaskRecord: Codable, Identifiable, Equatable {
     }
 
     // Never replaces a file that could not be read.
-    private func save() {
-        guard readable else { return }
+    @discardableResult
+    private func save() -> Bool {
+        guard readable else { return false }
         do {
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.sortedKeys]
@@ -184,8 +214,10 @@ struct TaskRecord: Codable, Identifiable, Equatable {
             guard rename(temporary.path, file.path) == 0 else { throw DesktopFailure("Couldn’t save linked sessions.") }
             saved = data
             problem = nil
+            return true
         } catch {
             report("Couldn’t save linked sessions. New links last until Contextcrew quits.")
+            return false
         }
     }
 

@@ -628,6 +628,13 @@ enum TaskTests {
         let third = try copy.begin(from: codex.write([("user", "Third")], cwd: work)).id
         precondition(Set(TaskStore(file: file).tasks.map(\.id)) == [task.id, added, third])
 
+        // The hook reads the file, so a session that could not be unlinked there is not shown as unlinked.
+        let linked = store.tasks.first { $0.id == task.id }!.sessions
+        try fm.setAttributes([.immutable: true], ofItemAtPath: file.path)
+        store.leave(a)
+        try fm.setAttributes([.immutable: false], ofItemAtPath: file.path)
+        precondition(store.task(for: a)?.sessions == linked && store.problem?.contains("unlink") == true, "Still linked, and said so.")
+
         let future = Data(#"{"version":2,"tasks":{"shape":"unknown"}}"#.utf8)
         for (index, contents) in [future, Data("{\"version\":1,\"tasks\":[{".utf8), Data()].enumerated() {
             let damaged = root.appendingPathComponent("damaged-\(index)/tasks.json")

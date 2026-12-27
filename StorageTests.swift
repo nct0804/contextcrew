@@ -5,7 +5,8 @@ enum StorageTests {
 
     static func run(at root: URL) throws {
         try movesAccounts(at: root.appendingPathComponent("moves"))
-        try leavesAccountsInUse(at: root.appendingPathComponent("in-use"))
+        // The check compares only the last two folders, so another run of the tests needs other names.
+        try leavesAccountsInUse(at: root.appendingPathComponent("in-use-" + UUID().uuidString))
         try keepsNewerData(at: root.appendingPathComponent("newer"))
         movesSettings()
         try recognizesEarlierMarkers()
@@ -74,6 +75,10 @@ enum StorageTests {
 
     private static func movesSettings() {
         let old = "contextcrew.test.old", new = "contextcrew.test.new"
+        // Another run of the tests uses the same names. New names each time would leave files behind.
+        let turn = open(fm.temporaryDirectory.appendingPathComponent("contextcrew.test.lock").path, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
+        precondition(turn >= 0 && flock(turn, LOCK_EX) == 0)
+        defer { Darwin.close(turn) }
         let defaults = UserDefaults(suiteName: new)!, position = "NSStatusItem Preferred Position "
         let clear = { for name in [old, new] { defaults.removePersistentDomain(forName: name) } }
         clear()

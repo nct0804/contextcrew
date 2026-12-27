@@ -5,13 +5,15 @@ extension URL {
     var abbreviatedPath: String { (path as NSString).abbreviatingWithTildeInPath }
 }
 
-struct SessionsView: View {
+struct SessionsView: View, Equatable {
     let profiles: [Profile]
     let claudeAccounts: [DesktopAccount]
     @ObservedObject var queue: ContinuationQueue
     @ObservedObject var tasks: TaskStore
+    @ObservedObject var plugins: AgentPlugins
     // Owned by the popover, so a continuation that fails after this view closes is still reported.
     @Binding var error: String
+    @Binding var returning: ReturnRequest?
     var refresh = 0
     // A closed popover keeps its views, so they need to be told.
     let isVisible: Bool
@@ -19,6 +21,9 @@ struct SessionsView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("discoverSessions") private var discover = true
     @AppStorage("showSessionTitles") private var showTitles = true
+    @AppStorage("askedToReturn") private var asked = false
+    @AppStorage("returnHintSeen") private var hintSeen = false
+    @AppStorage("dismissedReturnProblem") private var dismissedProblem = ""
     @State private var result: SessionDiscovery.Result?
     @State private var opening: [URL: Client] = [:]
     @State private var search = ""
@@ -29,6 +34,16 @@ struct SessionsView: View {
     @State private var shown: [URL: Int] = [:]
     // The session whose linked sessions are listed below its row.
     @State private var openChain: URL?
+    @State private var unlinking = false
+    @State private var waiting = WaitingMessages()
+
+    // The app changes many times an hour. Without this, each change draws the whole list again while nobody sees it.
+    nonisolated static func == (before: Self, after: Self) -> Bool { !before.isVisible && !after.isVisible }
+
+    private struct Listed: Equatable {
+        let session: URL?
+        let on: Bool
+    }
 
     private struct Scan: Equatable {
         let profiles: [UUID]
@@ -81,6 +96,7 @@ struct SessionsView: View {
                     } else {
                         list(matchingProjects)
                     }
+                    if returning == nil { notice(result.sessions) }
                     if result.unreadableStores > 0 {
                         Text("Some local session folders could not be read.").font(.caption).foregroundStyle(.secondary)
                     }
@@ -97,15 +113,19 @@ struct SessionsView: View {
                 }
             }
         }
+        .disabled(returning != nil).accessibilityHidden(returning != nil)
+        .opacity(returning == nil ? 1 : 0.15)
+        // The top edge stays in place while the steps change.
+        .overlay(alignment: .top) {
+            if let returning { card(returning).padding(.top, 84).transition(.opacity) }
+        }
+        .refreshing(plugins, while: isVisible)
+        .task(id: Listed(session: openChain, on: isVisible && plugins.isOn)) { await countWaiting() }
         .task(id: Scan(profiles: profiles.map(\.id), titles: showTitles, enabled: discover, refresh: refresh, visible: isVisible)) {
-            guard discover else { result = nil; SessionDiscovery.forget(); return }
+            guard discover else { result = nil; returning = nil; SessionDiscovery.forget(); return }
             guard isVisible else { return }
-            let homes = SessionHome.local(profiles: profiles)
-            let titles = showTitles
             repeat {
-                let scan = Task.detached(priority: .utility) {
-                    SessionDiscovery.scan(homes: homes, includeTitles: titles, claudeAccounts: claudeAccounts)
-                }
+                let scan = scan(.utility)
                 let reading = await withTaskCancellationHandler { await scan.value } onCancel: { scan.cancel() }
                 guard !Task.isCancelled else { return }
                 result = reading
@@ -115,6 +135,18 @@ struct SessionsView: View {
                 try? await Task.sleep(for: .seconds(30))
             } while !Task.isCancelled
         }
+    }
+
+    private func scan(_ priority: TaskPriority) -> Task<SessionDiscovery.Result, Never> {
+        let homes = SessionHome.local(profiles: profiles), titles = showTitles, accounts = claudeAccounts
+        return Task.detached(priority: priority) { SessionDiscovery.scan(homes: homes, includeTitles: titles, claudeAccounts: accounts) }
+    }
+
+    // For a handoff that knows of a session the list does not have yet.
+    private func rescan() async -> [LocalSession] {
+        let reading = await scan(.userInitiated).value
+        if discover { result = reading }
+        return reading.sessions
     }
 
     // Start on the project that is waiting to continue, otherwise the latest one.
@@ -185,7 +217,7 @@ struct SessionsView: View {
                 ForEach(sessions.prefix(limit)) { session in
                     Divider().padding(.horizontal, 12)
                     row(session)
-                    if openChain == session.id { chain(session).id(Self.chainID) }
+                    if openChain == session.id, links(session).count > 1 { chain(session).id(Self.chainID) }
                 }
                 if sessions.count > limit {
                     Divider().padding(.horizontal, 12)
@@ -206,7 +238,10 @@ struct SessionsView: View {
     private func toggle(_ project: URL) {
         withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) {
             if !query.isEmpty { collapsedMatches.formSymmetricDifference([project]) }
-            else { expandedProject = expandedProject == project ? nil : project }
+            else {
+                expandedProject = expandedProject == project ? nil : project
+                openChain = nil
+            }
         }
     }
 
@@ -272,8 +307,29 @@ struct SessionsView: View {
             }
         }
         .padding(.horizontal, 12).frame(height: 68)
+        .contentShape(Rectangle())
+        .contextMenu { menu(session) }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(title)
+    }
+
+    // Only here, because both leave more conversations of the same name behind.
+    @ViewBuilder private func menu(_ session: LocalSession) -> some View {
+        if links(session).count > 1 {
+            let destination = session.home.client.other
+            if canGoBack(session, to: destination) {
+                Button("Start a new session in \(destination.title)") { continueSession(session, destination: destination, new: true) }
+                    .disabled(isOpening)
+            }
+            Button("Unlink this session…") {
+                withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) { openChain = session.id }
+                unlinking = true
+            }
+        }
+    }
+
+    private func canGoBack(_ session: LocalSession, to destination: Client) -> Bool {
+        plugins.isReady(destination) && existing(destination, for: session) != nil
     }
 
     @ViewBuilder private func details(_ session: LocalSession, state: RowState) -> some View {
@@ -327,6 +383,7 @@ struct SessionsView: View {
             let open = openChain == session.id
             Button {
                 withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) { openChain = open ? nil : session.id }
+                unlinking = false
             } label: {
                 HStack(spacing: 4) {
                     Image(systemName: "link").imageScale(.small)
@@ -351,10 +408,17 @@ struct SessionsView: View {
         let members = tasks.chain(of: session, in: result?.sessions ?? [])
         guard members.count > 1 else { return [] }
         let links = members.map {
-            ChainLink(client: $0.home.client, title: name($0), started: $0.started, isSelected: $0.id == session.id)
+            ChainLink(client: $0.home.client, title: name($0), started: $0.started, isSelected: $0.id == session.id, status: status($0))
         }
         return members.first.map(SessionRef.init) == original ? links
             : [ChainLink(client: original.client, title: "No longer on this Mac", isMissing: true)] + links
+    }
+
+    // Nil while the feature is off, and then the list says when each session started.
+    private func status(_ session: LocalSession) -> ChainLink.Status? {
+        guard plugins.isOn else { return nil }
+        if receives(session) { return .waiting(waiting.counts[SessionRef(session)]) }
+        return .note(plugins.states[session.home.client] == .waiting ? "Needs approval" : "Not updated")
     }
 
     private func chain(_ session: LocalSession) -> some View {
@@ -362,15 +426,32 @@ struct SessionsView: View {
             HStack {
                 Text("Handoff order")
                 Spacer()
-                Text("Started")
+                Text(plugins.isOn ? "Goes with your next message" : "Started")
             }
             .font(.caption2).foregroundStyle(.secondary).padding(.horizontal, 8).frame(height: 20)
             .accessibilityHidden(true)
             ForEach(Array(links(session).enumerated()), id: \.offset) { ChainRow(number: $0.offset + 1, link: $0.element) }
+            if unlinking { confirmUnlinking(session) }
         }
         .padding(4)
         .background(.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         .padding(.horizontal, 12).padding(.bottom, 12)
+    }
+
+    private func confirmUnlinking(_ session: LocalSession) -> some View {
+        HStack(spacing: 8) {
+            Text("It stays, but no longer shares what’s new.").foregroundStyle(.secondary)
+            Spacer(minLength: 0)
+            Button("Cancel") { unlinking = false }
+            Button("Unlink") {
+                unlinking = false
+                openChain = nil
+                tasks.leave(session)
+            }
+        }
+        .font(.caption).controlSize(.small).padding(.horizontal, 8).frame(height: 30)
+        .overlay(alignment: .top) { Divider().padding(.horizontal, 8) }
+        .padding(.top, 4)
     }
 
     private func name(_ session: LocalSession) -> String {
@@ -387,7 +468,7 @@ struct SessionsView: View {
             Button { queue.cancel(session.id) } label: { Text("Cancel").frame(maxWidth: .infinity) }.controlSize(.small)
                 .help("Stop waiting for this turn").accessibilityLabel("Cancel continuing \(title)")
         case .ready, .running:
-            let destination: Client = session.home.client == .codex ? .claude : .codex
+            let destination = session.home.client.other
             let wait = state == .running ? " when the current turn ends" : ""
             VStack(spacing: 4) {
                 Button { continueSession(session) } label: { Text("Continue").frame(maxWidth: .infinity) }
@@ -396,7 +477,8 @@ struct SessionsView: View {
                     .accessibilityLabel("Continue \(title)")
                 Button { continueSession(session, destination: destination) } label: { OpenInLabel(destination: destination) }
                     .buttonStyle(QuietButtonStyle()).font(.caption)
-                    .help("Bring this conversation into \(destination.title) Desktop as earlier turns" + wait)
+                    .help((canGoBack(session, to: destination) ? "Go back to the \(destination.title) conversation. What’s new goes with your next message"
+                            : "Bring this conversation into \(destination.title) Desktop as earlier turns") + wait)
                     .accessibilityLabel("Open in \(destination.title), \(title)")
             }
             .disabled(isOpening)
@@ -406,8 +488,12 @@ struct SessionsView: View {
     // A session waiting for its turn to end must not block the others.
     private var isOpening: Bool { opening.keys.contains { queue.pending[$0] == nil } }
 
-    private func continueSession(_ session: LocalSession, destination: Client? = nil) {
-        guard !isOpening, opening[session.id] == nil else { return }
+    private func continueSession(_ session: LocalSession, destination: Client? = nil, new: Bool = false) {
+        guard !isOpening, opening[session.id] == nil, returning == nil else { return }
+        if let destination, let question = question(session, to: destination) {
+            withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) { returning = question }
+            return
+        }
         opening[session.id] = destination ?? session.home.client
         error = ""
         Task {
@@ -415,8 +501,11 @@ struct SessionsView: View {
             do {
                 try await queue.request(session, destination: destination) {
                     if let destination {
-                        let task = try tasks.begin(from: session)
-                        try await session.handoff(to: destination, task: task.id)
+                        try await Return.go(from: session, to: destination, new: new, tasks: tasks, sessions: result?.sessions ?? [],
+                                            homes: SessionHome.local(profiles: profiles), plugins: plugins, rescan: rescan,
+                                            openClaudeSession: openClaudeSession)
+                        // Until the list has the new session, it offers the same handoff once more.
+                        if discover { _ = await rescan() }
                     } else {
                         try await session.resume(openClaudeSession: openClaudeSession)
                     }
@@ -428,6 +517,99 @@ struct SessionsView: View {
             }
         }
     }
+
+    // MARK: Going back to the existing session
+
+    private func card(_ request: ReturnRequest) -> some View {
+        ReturnCard(request: request,
+                   step: ReturnStep(request, isOn: plugins.isOn, isChanging: plugins.isChanging, states: plugins.states),
+                   setUp: setUp, openCodex: ReturnOption.openCodex,
+                   goOn: { finish(); continueSession(request.session, destination: request.destination) },
+                   decline: { asked = true; finish(); continueSession(request.session, destination: request.destination) },
+                   finish: finish)
+    }
+
+    // Closes the card. If it said how things work from now on, once is enough.
+    private func finish() {
+        guard let request = returning else { return }
+        if ReturnStep(request, isOn: plugins.isOn, isChanging: plugins.isChanging, states: plugins.states) == .ready { hintSeen = true }
+        withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) { returning = nil }
+    }
+
+    private func setUp() {
+        guard let request = returning, !request.isWorking else { return }
+        returning?.agreed = true
+        returning?.isWorking = true
+        asked = true
+        Task {
+            await plugins.turnOn()
+            guard returning?.isWorking == true else { return }
+            returning?.isWorking = false
+            // Nothing is left to do, so the handoff goes on by itself. The list says how it works from now on.
+            if let request = returning,
+               ReturnStep(request, isOn: plugins.isOn, isChanging: plugins.isChanging, states: plugins.states) == .ready {
+                returning = nil
+                continueSession(request.session, destination: request.destination)
+            }
+        }
+    }
+
+    // The session that agent already has in this task, if there is one to go back to.
+    private func existing(_ client: Client, for session: LocalSession) -> LocalSession? {
+        guard let task = tasks.task(for: session) else { return nil }
+        return Return.existing(client, for: session, task: task, in: result?.sessions ?? [])
+    }
+
+    // Asks once, at the first handoff that could have gone back.
+    private func question(_ session: LocalSession, to destination: Client) -> ReturnRequest? {
+        guard !asked, !plugins.isOn, !plugins.isChanging,
+              NSWorkspace.shared.urlForApplication(withBundleIdentifier: destination.bundleID) != nil,
+              let there = existing(destination, for: session) else { return nil }
+        return ReturnRequest(session: session, existing: there)
+    }
+
+    @ViewBuilder private func notice(_ sessions: [LocalSession]) -> some View {
+        switch ReturnNotice(isOn: plugins.isOn, isChanging: plugins.isChanging, states: plugins.states,
+                            hasLinks: sessions.contains { tasks.task(for: $0) != nil }, hintSeen: hintSeen, dismissed: dismissedProblem) {
+        case .approval:
+            Notice(message: "Codex is waiting for your approval.") {
+                Button("Open Codex", action: ReturnOption.openCodex).help(ReturnText.approval)
+            }
+        case .hint:
+            Notice(message: ReturnText.hint) { Button("Got it") { hintSeen = true } }
+        case .failed(let problem):
+            Notice(message: problem, isError: true) {
+                Button("Dismiss") { dismissedProblem = problem }
+                Button("Try again") { Task { await plugins.turnOn() } }
+            }
+        case nil: EmptyView()
+        }
+    }
+
+    // Runs while a list of linked sessions is open.
+    private func countWaiting() async {
+        guard isVisible, plugins.isOn, let openChain else { return }
+        while !Task.isCancelled {
+            if let session = result?.sessions.first(where: { $0.id == openChain }), let task = tasks.task(for: session) {
+                let members = tasks.chain(of: session, in: result?.sessions ?? []), receivers = members.filter(receives)
+                let homes = SessionHome.local(profiles: profiles), previous = waiting
+                let count = Task.detached(priority: .utility) {
+                    previous.updated(for: task, members: members, receivers: receivers) {
+                        Task.isCancelled ? 0 : Return.waiting(for: $0, task: task, homes: homes)
+                    }
+                }
+                let updated = await withTaskCancellationHandler { await count.value } onCancel: { count.cancel() }
+                guard !Task.isCancelled else { return }
+                if updated != waiting { waiting = updated }
+            }
+            try? await Task.sleep(for: .seconds(5))
+        }
+    }
+
+    private func receives(_ session: LocalSession) -> Bool {
+        plugins.isReady(session.home.client) && session.opensInDesktop && !session.ambiguous && !session.compressed
+            && !session.file.path.contains("/archived_sessions/")
+    }
 }
 
 private struct ChainLink {
@@ -438,6 +620,9 @@ private struct ChainLink {
     var isMissing = false
     // The session whose row opened the list.
     var isSelected = false
+    // How many new messages go with the next one, nil while they are counted. Or why none do.
+    enum Status { case waiting(Int?), note(String) }
+    var status: Status?
 }
 
 private struct ChainRow: View {
@@ -458,7 +643,17 @@ private struct ChainRow: View {
                     .background(tint.opacity(0.16), in: Capsule())
             }
             Spacer(minLength: 0)
-            if let started = link.started {
+            if let status = link.status {
+                switch status {
+                case .waiting(let count):
+                    if let count {
+                        Text(WaitingMessages.label(count)).fontWeight(count == 0 ? .regular : .medium)
+                            .foregroundStyle(count == 0 ? .secondary : .primary).fixedSize()
+                            .accessibilityLabel(WaitingMessages.label(count, long: true))
+                    }
+                case .note(let text): Text(text).foregroundStyle(.secondary).fixedSize()
+                }
+            } else if let started = link.started {
                 Text(started.relativeOrDateLabel).foregroundStyle(.secondary).fixedSize()
                     .help(started.formatted(date: .complete, time: .shortened))
             }

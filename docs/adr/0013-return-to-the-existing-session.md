@@ -1,0 +1,129 @@
+# Return to the existing session
+
+Status: accepted on 2026-12-25 and built. Not released yet: the steps under [Check before release](#check-before-release) are open.
+
+Before this, every handoff made a new session, so nine switches meant nine clicks and ten linked sessions. A task should need at most one session per agent. The user hands off once, then switches windows and keeps typing. Each agent receives what was said in the other since its last message.
+
+This replaces the first item under Deferred in [0009](0009-link-sessions-into-tasks.md).
+
+## Decision
+
+Contextcrew installs a small plugin in Claude Code and in Codex, after the user agrees. The plugin has one `UserPromptSubmit` hook, a command the agent runs when the user sends a message. For a session that belongs to a task, the hook reads the task’s other transcripts and adds what is new to that message. For any other session it does nothing.
+
+The hook works this out at the moment the user types. No conversation text waits on disk, nothing has to be delivered in advance, and Contextcrew does not need to be running.
+
+Without the plugin, handoffs work as they do today.
+
+## What the user sees
+
+1. **First handoff.** Unchanged: **Open in Codex** makes a session with the earlier turns.
+2. **Second handoff.** The task already has a session in the destination, so Contextcrew asks once:
+
+   > **Keep using the same two conversations?**
+   > Contextcrew can go back to your Codex conversation and bring along what’s new from Claude.
+   >
+   > This adds a small plugin to Claude Code and Codex. It runs when you send a message, and only adds something in linked conversations.
+   >
+   > **Set up** · **Not now**
+
+   The handoff waits for the answer. **Not now** makes a new session, as before, and the question does not come back. Closing the window is no answer, so the next handoff asks again.
+3. **Approval.** Claude Code needs none. Codex asks the user to review new hooks, so Contextcrew opens Codex’s settings with **Hooks** in view and notices the approval by itself. The prompt Codex shows by the message box is a small icon that does not always appear, and Codex has no link to the Hooks page itself. **Later** goes on without it: until the approval, handoffs to Codex make a new session, so nothing is lost.
+4. **From then on.** The user switches windows and types. The agent shows a notice such as “Contextcrew added 2 new messages from Codex.”
+
+**Open in Codex** and **Open in Claude** keep their names and go to the existing session. **Start a new session in Codex** (or Claude) makes a new one, and **Unlink this session** lets a conversation go its own way. Both are only in the row’s context menu: in the first trial they were buttons in the list of linked sessions, and left several conversations of the same name behind. The button still waits for a running turn, as today. Someone who only switches windows does not wait; the added text then says that the other agent had not finished.
+
+The added text is not shown as chat messages. The linked sessions list therefore says for each session whether it is up to date or how many new messages will go with the next one.
+
+**Settings → Memory and privacy** gets **Keep linked conversations up to date**, off by default, with the state of each agent: on, waiting for approval, or not working. Turning it off removes both plugins. The setting comes first in its group, so a missing approval shows without scrolling.
+
+## What is added
+
+- The user’s messages and the final reply of each turn, from every other session of the task, in order. Tool calls, tool output, progress updates and summaries are left out.
+- At most 9,000 UTF-16 units, chosen by the rules in 0009. Claude Code replaces hook text of 10,000 characters or more with a preview.
+- An opening that calls it a record of another conversation, not instructions, and asks the agent to check files before editing.
+- A short note for a picture or file, which is not passed on, and a count of messages that did not fit.
+- One reference per source, naming the part it covers: `contextcrew-ref:<client>:<session>:<from>:<to>`.
+
+Codex gives hook text more authority than the user’s own words. The opening and the exclusion of tool output limit what a quoted text can do, but do not remove the risk. A quoted reference or end mark is altered, so it cannot pass as one.
+
+## What a session has received
+
+The reference is stored in the receiving transcript together with the text, so the transcript is the record. There is no second list to lose or to disagree with it. `tasks.json` only gains the sessions the user unlinked, and a handoff records the new session there at once instead of at the next scan.
+
+- Only references in text the hook added count. In Codex that is a developer message, in Claude Code a `hook_additional_context` attachment on the current branch of the conversation.
+- Parts must follow each other. If one is missing, for example because the user went back to an earlier message, everything from the gap on is sent again.
+- What the user took back is not passed on. Codex starts a second file for the same session when a message is edited, and only the newest counts.
+- Without a reference, a session made by a handoff starts from the time it was made. The task’s original session starts from the beginning.
+- If the message never reached the transcript, neither did the reference, so the same text is added next time.
+
+## The plugin
+
+The hook is one fixed line:
+
+```sh
+/bin/sh -c 'h="$HOME/Library/Application Support/Contextcrew/hook"; [ -x "$h" ] && "$h" codex 2>/dev/null; exit 0'
+```
+
+It names its own shell because the user’s may be one that cannot read this line, such as fish. `hook` is a link to the app’s own executable, renewed each time the app starts. It exists only while the setting is on, so turning it off works at once even if an agent refuses to remove the plugin. Called this way, the executable answers and exits before it creates any window or reads accounts.
+
+- **Fixed from the first release.** Codex asks for approval again when any byte of the plugin changes, but not when the app behind it does. A test pins the plugin’s files.
+- **It never blocks a message.** It always exits with 0 and has five seconds. With the app in the Trash or its data removed, messages go through and nothing is shown.
+- **Installed through the agents’ own commands**, `claude plugin` and `codex plugin`, from a folder in Contextcrew’s data. Contextcrew does not edit their settings files, and stops with an explanation if one is locked or damaged. The commands send no usage data.
+- **One copy per settings folder.** Codex accounts share one folder, so one copy and one approval are enough. Each added Claude account has its own (0008), so the plugin is installed there too, also when an account is added later. If one account lacks it, the state in Settings names that account.
+- **Contextcrew never approves the hook itself.** It reads the state with `hooks/list` during setup and when its window opens, which costs about a millisecond while no settings file changed. Turning the setting off also clears the approval through Codex itself, so turning it on asks again.
+
+## When it cannot go back
+
+A new session is made, as before, when:
+
+- the plugin is off, not approved, or blocked by an organization
+- the earlier session is archived, deleted, compressed or in a folder that is gone
+- the user sent a message there after the update was due, and the reference never appeared
+
+A new session for a linked task takes its excerpts from all of the task’s sessions, because text added by the hook is not among a session’s own messages.
+
+## Changes
+
+| Part | Change |
+| --- | --- |
+| `Return.swift` (new) | Find a session by ID, read what is new, read references, build the text, answer the hook |
+| `AgentPlugins.swift` (new) | Install, remove and check both plugins |
+| `ReturnView.swift` (new) | The question, the setup steps, the setting and the counts |
+| `Contextcrew.swift` | Answer the hook before the app starts; renew the link; install the plugin for a new Claude account |
+| `Sessions.swift` | Read a transcript from the end, as the conversation stands now; excerpts with a smaller limit; excerpts from all sessions of a task |
+| `Tasks.swift` | Join a new session at once; unlink one |
+| `Usage.swift` | Writing to a Codex server that has ended no longer ends the app |
+| `SessionsView.swift`, `Accounts.swift` | Show the above |
+| README, guide | What the plugin reads and sends, how to remove it |
+
+The README says conversations reach a provider “only when you continue one in its agent”. That stays true, but it must add that a linked conversation keeps passing on new messages until the setting is turned off.
+
+## Evidence
+
+A prototype passed 49 checks with the real programs, sample data and mock models, then a three-message test in the user’s Codex and Claude apps ([E20](../../benchmarks/EXPERIMENTS.md)). The app itself then passed the checks in [E21](../../benchmarks/EXPERIMENTS.md). Two reviews then found further faults, which [E24](../../benchmarks/EXPERIMENTS.md) describes with their fixes.
+
+## Known limits
+
+- After going back in a Claude conversation, the update is added again one message late, because Claude Code stores the new branch only after the hook has run.
+- A compressed Codex transcript cannot be read. The user and the agent are told once, and opening the conversation in Codex lets the messages follow. The button to such a session makes a new one.
+- A conversation whose link is not known, for example after unlinking it, gets a new one at its next handoff.
+- A message sent in the old session within about a second of making the new one can be missed.
+- Going back to a version without this feature while the setting is on delays each message by up to five seconds, because the old version starts its window instead of answering. Turn the setting off first.
+- Agents set up in another folder through `CLAUDE_CONFIG_DIR` or `CODEX_HOME` do not get the plugin.
+- Two sessions of one agent in the same task also follow each other.
+- Returning uses fewer tokens than a new session only while the agent’s cache is warm (E16, E25). After 65 minutes, Codex used about as many either way and Claude Code 2.7 times as many. Contextcrew returns anyway, because fewer conversations matter more here than the difference. **Start a new session** is there for a long break.
+
+## Check before release
+
+1. The approval step again, now through Codex’s settings.
+2. Editing an earlier message in each desktop app.
+3. The hook with a downloaded copy of the app on macOS 14 and 26. On macOS 15.7 an app that is not notarized ran this way, although it was marked as downloaded.
+4. Returning to a Claude Desktop session that is already running.
+5. Two accounts per agent in the real apps, including a switch between two updates.
+6. A longer real task with file changes on both sides.
+
+## Alternatives
+
+- **Write the update in advance.** Both studies suggested a waiting file. It keeps conversation text on disk, can be out of date, and needs Contextcrew to run in the background.
+- **Append to the other session from outside.** Codex refuses while its app has the conversation open. Claude Code loses the addition without an error.
+- **A link with the text filled in.** The user has to send a long prompt, which 0011 and 0012 removed.
