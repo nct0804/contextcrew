@@ -4,7 +4,7 @@
 
 [Codex Account Switcher](https://github.com/liuzhao1225/codex-account-switcher) keeps one active Codex home. Its saved account folders supply sign-ins. It launches Desktop normally, so the existing local project database, session files and Desktop settings stay together. This explains why the approach can preserve the sidebar without translating project IDs. Account-specific visibility rules and cloud history still belong to Codex.
 
-Before the shared-workspace change, Contextcrew launched secondary accounts with their own Codex home and Electron data. [Desktop.swift](../Desktop.swift) shared the app-server database and sessions, then reconciled selected sidebar records. [Contextcrew.swift](../Contextcrew.swift) inferred the active account from the process’s open folder. That identifies the profile but cannot detect a different sign-in inside it. The previous database checks established that sidebar records could be copied. They did not establish that Desktop rendered those projects.
+Before the shared-workspace change, Contextcrew launched secondary accounts with their own Codex home and Electron data. [Desktop.swift](../Sources/Desktop.swift) shared the app-server database and sessions, then reconciled selected sidebar records. [Contextcrew.swift](../Sources/Contextcrew.swift) inferred the active account from the process’s open folder. That identifies the profile but cannot detect a different sign-in inside it. The previous database checks established that sidebar records could be copied. They did not establish that Desktop rendered those projects.
 
 ## Source evidence
 

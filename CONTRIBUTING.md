@@ -53,17 +53,17 @@ open .build/Contextcrew.app
 
 | To change | Look in |
 | --- | --- |
-| Menu bar, popover and settings | `Contextcrew.swift` |
-| Accounts tab and saved accounts | `Accounts.swift`, `Desktop.swift` |
-| Usage and reset times | `Usage.swift`, `ClaudeSync.swift`, `ClaudeCodeUsage.swift` |
-| Finding and listing conversations | `Sessions.swift`, `SessionsView.swift`, `CompressedSessions.swift` |
-| Moving a conversation to the other agent | `Sessions.swift` (`HandoffPrompt`), `CodexImport.swift`, `ClaudeImport.swift` |
-| Links between conversations | `Tasks.swift` |
-| Going back to the existing conversation | `Return.swift` (what is new, and the hook), `AgentPlugins.swift` (the plugin in each agent), `ReturnView.swift` |
+| Menu bar, popover and settings | `Sources/Contextcrew.swift` |
+| Accounts tab and saved accounts | `Sources/Accounts.swift`, `Sources/Desktop.swift` |
+| Usage and reset times | `Sources/Usage.swift`, `Sources/ClaudeSync.swift`, `Sources/ClaudeCodeUsage.swift` |
+| Finding and listing conversations | `Sources/Sessions.swift`, `Sources/SessionsView.swift`, `Sources/CompressedSessions.swift` |
+| Moving a conversation to the other agent | `Sources/Sessions.swift` (`HandoffPrompt`), `Sources/CodexImport.swift`, `Sources/ClaudeImport.swift` |
+| Links between conversations | `Sources/Tasks.swift` |
+| Going back to the existing conversation | `Sources/Return.swift` (what is new, and the hook), `Sources/AgentPlugins.swift` (the plugin in each agent), `Sources/ReturnView.swift` |
 
 The [design decisions](docs/adr/README.md) record why things work this way, and the [glossary](GLOSSARY.md) defines the words we use.
 
-If you add a Swift file, also add it to the list in `build-macos.sh`. The tests pick up new files by themselves, the build does not.
+Put app code in `Sources/` and offline tests in `Tests/`. Both scripts pick up app sources automatically. The test script also compiles the test files.
 
 ## Send a pull request
 

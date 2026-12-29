@@ -4,7 +4,7 @@ For Codex, Add account starts the bundled app-server in a fresh CODEX_HOME. Cont
 
 For Claude, browser callbacks can reach an older running instance. Add account closes recognized Claude processes and waits for exit before launching the new profile. Unrecognized windows block sign-in. Require the pending instance to be the only running Claude process and verify its data folder, account and organization. On cancellation, timeout or duplicate identity, close the pending instance and reopen the previous account if no other instance is running. Verify the email and workspace in the destination before starting work.
 
-Profiles live in `~/Library/Application Support/Contextcrew/Profiles`. Versions before 0.1.3 used another folder. [Storage.swift](../../Storage.swift) moves it in one step at launch, unless a program has files open there or the new folder already exists, and corrects the full paths in each `config.toml`. If the move fails, the app keeps using the earlier folder.
+Profiles live in `~/Library/Application Support/Contextcrew/Profiles`. Versions before 0.1.3 used another folder. [Storage.swift](../../Sources/Storage.swift) moves it in one step at launch, unless a program has files open there or the new folder already exists, and corrects the full paths in each `config.toml`. If the move fails, the app keeps using the earlier folder.
 
 Claude uses a separate configuration directory and DesktopData directory for each additional account. Contextcrew matches the running app to its data folder. Browser callbacks and Keychain entries may still be shared.
 
