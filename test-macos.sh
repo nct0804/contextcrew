@@ -3,5 +3,5 @@
 set -eu
 cd "$(dirname "$0")"
 mkdir -p .build
-swiftc -D TESTING -module-cache-path .build/modules ./*.swift -o .build/DesktopTests
+swiftc -D TESTING -module-cache-path .build/modules Sources/*.swift Tests/*.swift -o .build/DesktopTests
 .build/DesktopTests

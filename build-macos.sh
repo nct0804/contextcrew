@@ -25,9 +25,7 @@ mkdir -p "$contents/MacOS" "$contents/Resources"
 cp docs/brand/Contextcrew.icns docs/brand/MenuMark.pdf "$contents/Resources/"
 for arch in arm64 x86_64; do
     swiftc -O -target "$arch-apple-macos14.0" -module-cache-path .build/modules \
-        Contextcrew.swift Storage.swift Desktop.swift Usage.swift ClaudeSync.swift Accounts.swift Sessions.swift \
-        SessionsView.swift SessionActivity.swift SessionUpdates.swift Tasks.swift CompressedSessions.swift CodexImport.swift ClaudeImport.swift \
-        ClaudeCodeUsage.swift Return.swift ReturnView.swift AgentPlugins.swift -o "$scratch/$arch"
+        Sources/*.swift -o "$scratch/$arch"
 done
 lipo -create "$scratch/arm64" "$scratch/x86_64" -output "$contents/MacOS/Contextcrew"
 cat > "$contents/Info.plist" <<'PLIST'
