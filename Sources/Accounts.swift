@@ -167,12 +167,18 @@ struct CompactLabelStyle: LabelStyle {
 // Names the agent that is working on a turn. Color repeats the name, and never replaces it.
 struct RunningLabel: View {
     let agent: Client
+    var loading = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         let tint = agent.tint(scheme)
         HStack(spacing: 5) {
-            Circle().fill(tint).frame(width: 6, height: 6)
+            if loading && !reduceMotion {
+                ProgressView().controlSize(.mini).tint(tint)
+            } else {
+                Circle().fill(tint).frame(width: 6, height: 6)
+            }
             Text("Running in ").foregroundColor(.primary) + Text(agent.agentName).bold().foregroundColor(tint)
         }
         .padding(.horizontal, 7).padding(.vertical, 3)

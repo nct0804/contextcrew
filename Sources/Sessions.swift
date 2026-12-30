@@ -33,6 +33,13 @@ struct LocalSession: Identifiable {
     let title: String?
     let updated: Date
     let ambiguous: Bool
+    enum Origin: String {
+        case primary = "Main"
+        case subagent = "Subagent"
+        case exec = "Exec"
+        case automated = "Automated"
+    }
+    var origin: Origin = .primary
     var relocatedWorkspace: URL? = nil
     // The task named by the handoff this session started from, whether or not that task is known here.
     var handoffTask: UUID? = nil
@@ -561,7 +568,7 @@ enum SessionDiscovery {
                 .compactMap { claudePreview($0.title) }.first : nil
             return LocalSession(uuid: session.uuid, home: session.home, file: session.file,
                                 workspace: session.workspace, title: desktopTitle ?? session.title, updated: session.updated,
-                                ambiguous: ambiguous, relocatedWorkspace: relocated, handoffTask: session.handoffTask)
+                                ambiguous: ambiguous, origin: session.origin, relocatedWorkspace: relocated, handoffTask: session.handoffTask)
         }.sorted { ($0.updated, $0.file.path) > ($1.updated, $1.file.path) }
         return result
     }
@@ -611,7 +618,7 @@ enum SessionDiscovery {
     }
 
     // The list refreshes every 30 seconds while it is open, and few transcripts change in between.
-    // Files that are not listed, such as subagent runs, are remembered too.
+    // Files that are not listed, such as Guardian reviews, are remembered too.
     private final class Reads: @unchecked Sendable {
         private struct Entry {
             let updated: Date, size: Int, includeTitle: Bool, codexTitle: String?
@@ -696,7 +703,8 @@ enum SessionDiscovery {
         struct Metadata: Decodable {
             let id: UUID
             let cwd: String
-            let generated: Bool
+            let origin: LocalSession.Origin?
+            let nickname: String?
 
             init(from decoder: Decoder) throws {
                 let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -705,14 +713,25 @@ enum SessionDiscovery {
                 let threadSource = try? values.decode(String.self, forKey: .threadSource)
                 let source = try? values.decode(String.self, forKey: .source)
                 let sourceFields = try? values.nestedContainer(keyedBy: SourceKeys.self, forKey: .source)
-                generated = ["subagent", "guardian_review"].contains(threadSource ?? "")
-                    || source == "subagent" || sourceFields?.contains(.subagent) == true
+                nickname = try? values.decode(String.self, forKey: .nickname)
+                let worker = try? sourceFields?.nestedContainer(keyedBy: WorkerKeys.self, forKey: .subagent)
+                if threadSource == "guardian_review" || (try? worker?.decode(String.self, forKey: .other)) == "guardian" {
+                    origin = nil
+                } else if threadSource == "subagent" || source == "subagent" || worker?.contains(.threadSpawn) == true {
+                    origin = .subagent
+                } else if sourceFields?.contains(.subagent) == true {
+                    origin = nil // Other internal Codex jobs.
+                } else {
+                    origin = source == "exec" ? .exec : .primary
+                }
             }
 
             private enum CodingKeys: String, CodingKey {
                 case id, cwd, source
                 case threadSource = "thread_source"
+                case nickname = "agent_nickname"
             }
+            private enum WorkerKeys: String, CodingKey { case threadSpawn = "thread_spawn", other }
             private enum SourceKeys: String, CodingKey { case subagent }
         }
         let type: String?
@@ -720,6 +739,7 @@ enum SessionDiscovery {
         let sessionId: UUID?
         let cwd: String?
         let isSidechain: Bool?
+        let turnOrigin: String?
     }
 
     private struct ClaudeDerivation: Decodable {
@@ -785,14 +805,16 @@ enum SessionDiscovery {
         let lines = data.split(separator: 10)
         let decoder = JSONDecoder()
         let cwd: String
+        var origin = LocalSession.Origin.primary
         var title: String?
         if home.client == .codex {
             guard let line = lines.first,
                   let header = try? decoder.decode(Header.self, from: Data(line)),
                   header.type == "session_meta", let meta = header.payload, meta.id == id,
-                  !meta.generated else { return nil }
+                  let kind = meta.origin else { return nil }
+            origin = kind
             cwd = meta.cwd
-            title = codexTitles[id]
+            title = includeTitle ? codexTitles[id] ?? (kind == .subagent ? meta.nickname : nil) : nil
         } else {
             var workspace: String?
             var prompt: String?
@@ -800,14 +822,17 @@ enum SessionDiscovery {
                 guard let header = try? decoder.decode(Header.self, from: Data(line)),
                       header.sessionId == id, header.isSidechain != true else { continue }
                 if header.type == "derived-from",
-                   let origin = try? decoder.decode(ClaudeDerivation.self, from: Data(line)),
-                   origin.sessions.contains(where: { $0.via == "subprocess" }) { return nil }
+                   let derivation = try? decoder.decode(ClaudeDerivation.self, from: Data(line)),
+                   derivation.sessions.contains(where: { $0.via == "subprocess" }) { origin = .subagent }
                 if includeTitle, header.type == "custom-title" {
                     title = claudePreview((try? decoder.decode(ClaudeTitle.self, from: Data(line)))?.customTitle) ?? title
                 }
                 guard header.type == "user",
                       let path = header.cwd, path.hasPrefix("/") else { continue }
-                if workspace == nil { workspace = path }
+                if workspace == nil {
+                    workspace = path
+                    if origin == .primary && header.turnOrigin == "host_synthetic" { origin = .automated }
+                }
                 if includeTitle, prompt == nil {
                     prompt = claudePreview((try? decoder.decode(ClaudePrompt.self, from: Data(line)))?.message.content)
                 }
@@ -817,17 +842,17 @@ enum SessionDiscovery {
             title = title ?? prompt
         }
         return session(id, home: home, file: file, cwd: cwd, title: title, updated: info.contentModificationDate ?? .distantPast,
-                       handoffTask: handoffTask(in: data, lines: lines, client: home.client, id: id))
+                       origin: origin, handoffTask: origin == .subagent ? nil : handoffTask(in: data, lines: lines, client: home.client, id: id))
     }
 
     private static func session(_ id: UUID, home: SessionHome, file: URL, cwd: String, title: String?, updated: Date,
-                                handoffTask: UUID?) -> LocalSession? {
+                                origin: LocalSession.Origin = .primary, handoffTask: UUID?) -> LocalSession? {
         guard cwd.hasPrefix("/"), !cwd.contains("\0") else { return nil }
         let label = title?.split(whereSeparator: \.isWhitespace).joined(separator: " ")
         return LocalSession(uuid: id, home: home, file: canonical(file),
                             workspace: canonical(URL(fileURLWithPath: cwd)),
                             title: label.flatMap { $0.isEmpty ? nil : String($0.prefix(140)) },
-                            updated: updated, ambiguous: false, handoffTask: handoffTask)
+                            updated: updated, ambiguous: false, origin: origin, handoffTask: handoffTask)
     }
 
     // Almost no transcript contains the marker, so check the bytes before decoding any record.
@@ -1241,8 +1266,8 @@ struct Transcript {
     }
 
     // Every line of the conversation, newest first. A line is copied if the session was forked from another one that had it.
-    static func backwards(_ session: LocalSession, _ body: (_ line: Data, _ copied: Bool) -> Bool) throws {
-        guard !session.compressed, let data = read(session.file) else { throw DesktopFailure("Couldn’t read this conversation.") }
+    static func backwards(_ session: LocalSession, snapshot: Data? = nil, _ body: (_ line: Data, _ copied: Bool) -> Bool) throws {
+        guard !session.compressed, let data = snapshot ?? read(session.file) else { throw DesktopFailure("Couldn’t read this conversation.") }
         if session.home.client == .claude { return claude(data) { body($0, false) } }
         try codex(data, session, body)
     }

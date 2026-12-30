@@ -196,12 +196,16 @@ enum SessionActivity: Equatable, Sendable {
         self.interval = interval
     }
 
-    func refresh(_ sessions: [LocalSession]) async {
+    func refresh(_ sessions: [LocalSession], partial: Bool = false) async {
         let reader = self.reader
         let read = await Task.detached(priority: .utility) {
             Dictionary(sessions.map { ($0.id, reader($0)) }, uniquingKeysWith: { first, _ in first })
         }.value
         guard !Task.isCancelled else { return }
+        if partial {
+            for (id, value) in read where activity[id] != value { activity[id] = value }
+            return
+        }
         // A pending session may have left the list; keep what its own polling last saw.
         activity = read.merging(activity.filter { pending[$0.key] != nil }) { first, _ in first }
     }

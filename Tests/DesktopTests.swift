@@ -602,7 +602,18 @@ struct DesktopTests {
 
         try writeCodex(codexID, workspace: workspace, store: "sessions/2026/01/01")
         try writeCodex(otherID, workspace: sameName, store: "archived_sessions")
+        let spawnedID = UUID(), execID = UUID(), automatedID = UUID()
+        try write([["type":"session_meta", "payload":["id":spawnedID.uuidString, "cwd":workspace.path,
+                    "source":"subagent", "agent_nickname":"Scout"]],
+                   ["type":"event_msg", "payload":["type":"agent_message", "message":"Found the issue"]]],
+                  to: codex.directory.appendingPathComponent("sessions/rollout-" + spawnedID.uuidString + ".jsonl"))
+        try write([["type":"session_meta", "payload":["id":execID.uuidString, "cwd":workspace.path,
+                    "source":"exec", "thread_source":"user"]]],
+                  to: codex.directory.appendingPathComponent("sessions/rollout-" + execID.uuidString + ".jsonl"))
+        try write([["type":"user", "sessionId":automatedID.uuidString, "cwd":workspace.path, "turnOrigin":"host_synthetic"]],
+                  to: claude.directory.appendingPathComponent("projects/encoded/" + automatedID.uuidString + ".jsonl"))
         for fields: [String:Any] in [["source":["subagent":["thread_spawn":[:]]]],
+                                    ["source":["subagent":["other":"guardian"]]],
                                     ["thread_source":"guardian_review"], ["thread_source":"subagent"]] {
             let id = UUID()
             let metadata: [String:Any] = ["id":id.uuidString, "cwd":workspace.path]
@@ -620,13 +631,26 @@ struct DesktopTests {
                     "message":["content":[["type":"text", "text":"Review migrations"]]]]],
                   to: claude.directory.appendingPathComponent("projects/encoded/" + claudeID.uuidString + ".jsonl"))
         let workerID = UUID().uuidString
-        try write([["type":"derived-from", "sessionId":workerID, "sessions":[["via":"subprocess"]]],
-                   ["type":"user", "sessionId":workerID, "cwd":alias.path]],
+        try write([["type":"derived-from", "sessionId":workerID, "sessions":[["via":"compact"], ["via":"subprocess"]]],
+                   ["type":"user", "sessionId":workerID, "cwd":alias.path, "message":["content":"Inspect migration"]]],
                   to: claude.directory.appendingPathComponent("projects/encoded/" + workerID + ".jsonl"))
         let homes = [codex, linked, claude]
         let result = SessionDiscovery.scan(homes: homes, includeTitles: true)
-        precondition(result.unreadableStores == 0 && result.sessions.count == 3)
-        let tasks = result.sessions.filter { $0.workspace.path == workspace.path }
+        precondition(result.unreadableStores == 0 && result.sessions.count == 9)
+        let workers = result.sessions.filter { $0.origin == .subagent }
+        precondition(workers.filter { $0.home.client == .codex }.count == 3)
+        precondition(result.sessions.first { $0.uuid == execID }?.origin == .exec)
+        precondition(result.sessions.first { $0.uuid == automatedID }?.origin == .automated)
+        let spawned = workers.first { $0.uuid == spawnedID }!
+        precondition(spawned.title == "Scout" && spawned.handoffTask == nil)
+        var workerTitle: String?
+        let messages = try SessionDiscovery.transcriptMessages(spawned, title: &workerTitle)
+        precondition(messages.map(\.text) == ["Found the issue"])
+        let claudeWorkers = workers.filter { $0.home.client == .claude }
+        precondition(claudeWorkers.map(\.uuid.uuidString) == [workerID])
+        let claudeMessages = try SessionDiscovery.transcriptMessages(claudeWorkers[0], title: &workerTitle)
+        precondition(claudeMessages.map(\.text) == ["Inspect migration"])
+        let tasks = result.sessions.filter { $0.workspace.path == workspace.path && $0.origin == .primary }
         precondition(Set(tasks.map(\.uuid)) == [codexID, claudeID])
         precondition(Set(tasks.compactMap(\.title)) == ["Fix authentication", "Review migrations"])
         let worktree = workspace.appendingPathComponent(".claude/worktrees/example")

@@ -33,6 +33,8 @@ struct SessionsView: View, Equatable {
     @State private var collapsedMatches: Set<URL> = []
     @State private var choseProject = false
     @State private var shown: [URL: Int] = [:]
+    @State private var viewing: URL?
+    @State private var messageRevision = 0
     // The session whose linked sessions are listed below its row.
     @State private var openChain: URL?
     @State private var unlinking = false
@@ -68,7 +70,8 @@ struct SessionsView: View, Equatable {
         let query = query
         let sessions = (result?.sessions ?? []).filter { session in
             guard agent == nil || session.home.client == agent else { return false }
-            return query.isEmpty || session.workspace.path.localizedStandardContains(query)
+            return query.isEmpty || (session.origin != .primary && session.origin.rawValue.localizedStandardContains(query))
+                || session.workspace.path.localizedStandardContains(query)
                 || session.workspace.abbreviatedPath.localizedStandardContains(query)
                 || (showTitles && session.title?.localizedStandardContains(query) == true)
                 || session.uuid.uuidString.localizedStandardContains(query)
@@ -85,6 +88,14 @@ struct SessionsView: View, Equatable {
         VStack(alignment: .leading, spacing: 12) {
             if !discover {
                 placeholder("Session discovery is off", detail: "You can turn it on in Settings.", symbol: "eye.slash")
+            } else if let viewing, let session = result?.sessions.first(where: { $0.id == viewing && $0.origin == .subagent }) {
+                HStack {
+                    Button { self.viewing = nil } label: { Label("Sessions", systemImage: "chevron.left") }
+                    Text(name(session)).lineLimit(1)
+                    Spacer()
+                    if queue.activity[session.id] == .running { RunningLabel(agent: session.home.client, loading: isVisible && session.origin == .subagent) }
+                }.frame(height: 32)
+                SubagentMessages(session: session, revision: messageRevision).id(session.id)
             } else if let session = historySession, let task = tasks.task(for: session) {
                 SharedHistory(task: task, session: session, homes: SessionHome.local(profiles: profiles), refresh: refresh) {
                     historySession = nil
@@ -126,10 +137,52 @@ struct SessionsView: View, Equatable {
         }
         .refreshing(plugins, while: isVisible)
         .task(id: Listed(session: openChain, on: isVisible && plugins.isOn)) { await countWaiting() }
+        .task(id: watchedFiles) {
+            let paths = Set(watchedFiles)
+            guard !paths.isEmpty else { return }
+            await withTaskGroup(of: Void.self) { group in
+                for session in result?.sessions ?? [] where paths.contains(session.file) {
+                    group.addTask { @MainActor in
+                        for await _ in LiveTranscript.writes(to: session.file) {
+                            // Collapse bursts of tool output without starving continuous writers.
+                            do { try await Task.sleep(for: .milliseconds(200)) } catch { return }
+                            if viewing == session.id { messageRevision += 1 }
+                            await queue.refresh([session], partial: true)
+                        }
+                    }
+                }
+            }
+        }
         .task(id: Scan(profiles: profiles.map(\.id), titles: showTitles, enabled: discover, refresh: refresh, visible: isVisible)) {
+            if !discover || !isVisible { viewing = nil }
             guard discover else { result = nil; returning = nil; SessionDiscovery.forget(); return }
             guard isVisible else { return }
-            repeat {
+            let updates = SessionUpdates(homes: SessionHome.local(profiles: profiles))
+            let fallback = Task {
+                while !Task.isCancelled {
+                    try await Task.sleep(for: .seconds(30))
+                    updates.reconcile()
+                }
+            }
+            defer { fallback.cancel() }
+            updates.reconcile()
+            for await batch in updates.batches {
+                guard !Task.isCancelled else { return }
+                if let sessions = result?.sessions, !batch.changed.isEmpty || batch.claudeStatus {
+                    let workers = sessions.filter {
+                        $0.origin == .subagent && (batch.changed.contains($0.file.path)
+                            || (batch.claudeStatus && $0.home.client == .claude))
+                    }
+                    if let viewing, batch.changed.contains(viewing.path) { messageRevision += 1 }
+                    if !workers.isEmpty { await queue.refresh(workers, partial: true) }
+                    // Ordinary writes never rescan the store. A newly created session needs discovery.
+                    guard batch.created.contains(where: { path in
+                        let file = URL(fileURLWithPath: path)
+                        return (Transcript.codexName(file.lastPathComponent) != nil
+                            || UUID(uuidString: file.deletingPathExtension().lastPathComponent) != nil)
+                            && !sessions.contains { $0.file.path == path }
+                    }) else { continue }
+                }
                 let scan = scan(.utility)
                 let reading = await withTaskCancellationHandler { await scan.value } onCancel: { scan.cancel() }
                 guard !Task.isCancelled else { return }
@@ -137,9 +190,22 @@ struct SessionsView: View, Equatable {
                 tasks.reconcile(with: reading.sessions)
                 await queue.refresh(reading.sessions)
                 revealFirstProject(in: reading.sessions)
-                try? await Task.sleep(for: .seconds(30))
-            } while !Task.isCancelled
+            }
         }
+    }
+
+    // Bound the file descriptor count even when the store holds years of history.
+    private var watchedFiles: [URL] {
+        guard isVisible, discover, let result else { return [] }
+        var files = [URL]()
+        if let viewing { files.append(viewing) }
+        for session in result.sessions where session.origin == .subagent && session.id != viewing {
+            if files.count == 16 { break }
+            if queue.activity[session.id] == .running || session.updated.timeIntervalSinceNow > -300 {
+                files.append(session.file)
+            }
+        }
+        return files.sorted { $0.path < $1.path }
     }
 
     private func scan(_ priority: TaskPriority) -> Task<SessionDiscovery.Result, Never> {
@@ -301,13 +367,25 @@ struct SessionsView: View, Equatable {
         let blocked = state == .unavailable || state == .duplicate
         return HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(title).font(.callout).lineLimit(2).help(title)
-                    .foregroundStyle(blocked ? .secondary : .primary)
+                HStack(spacing: 6) {
+                    if session.origin != .primary {
+                        Text(session.origin.rawValue).font(.caption.weight(.semibold)).fixedSize()
+                            .padding(.horizontal, 6).padding(.vertical, 2)
+                            .background(Color.accentColor.opacity(0.14), in: Capsule())
+                    }
+                    Text(title).font(.callout).lineLimit(2).help(title)
+                        .foregroundStyle(blocked ? .secondary : .primary)
+                }
                 details(session, state: state)
                     .font(.caption).foregroundStyle(.secondary).labelStyle(CompactLabelStyle())
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            if !blocked {
+            if session.origin == .subagent {
+                Button { viewing = session.id } label: { Text("Open").frame(maxWidth: .infinity) }
+                    .controlSize(.small).frame(width: Self.actionWidth)
+                    .help("View subagent messages without interrupting the task")
+                    .accessibilityLabel("Open subagent messages for " + title)
+            } else if !blocked {
                 actions(session, title: title, state: state).frame(width: Self.actionWidth)
             }
         }
@@ -315,7 +393,7 @@ struct SessionsView: View, Equatable {
         .contentShape(Rectangle())
         .contextMenu { menu(session) }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(title)
+        .accessibilityLabel(session.origin == .primary ? title : session.origin.rawValue + ", " + title)
     }
 
     @ViewBuilder private func menu(_ session: LocalSession) -> some View {
@@ -361,7 +439,7 @@ struct SessionsView: View, Equatable {
         case .ready, .running:
             HStack(spacing: 4) {
                 if state == .running {
-                    RunningLabel(agent: session.home.client)
+                    RunningLabel(agent: session.home.client, loading: isVisible && session.origin == .subagent)
                 } else {
                     Text(session.home.client.agentName).fixedSize().help(session.home.label)
                     Text("·").accessibilityHidden(true)
@@ -617,6 +695,52 @@ struct SessionsView: View, Equatable {
     private func receives(_ session: LocalSession) -> Bool {
         plugins.isReady(session.home.client) && session.opensInDesktop && !session.ambiguous && !session.compressed
             && !session.file.path.contains("/archived_sessions/")
+    }
+}
+
+private struct SubagentMessages: View {
+    let session: LocalSession
+    let revision: Int
+    private struct Update: Equatable { let modified: Date; let revision: Int }
+    @State private var transcript: SubagentTranscript?
+    @State private var problem: String?
+
+    var body: some View {
+        MarginScroll {
+            LazyVStack(alignment: .leading, spacing: 12) {
+                Text(session.home.client.agentName + " · Subagent · Read only").font(.caption).foregroundStyle(.secondary)
+                if let problem {
+                    Text(problem)
+                } else if let transcript {
+                    let messages = transcript.messages
+                    if messages.isEmpty { Text("No messages recorded yet.") }
+                    ForEach(messages.indices, id: \.self) { index in
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(messages[index].role == "assistant" ? "Subagent" : "Request").font(.caption.bold())
+                            Text(verbatim: messages[index].text).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                } else {
+                    ProgressView().controlSize(.small)
+                }
+            }
+        }
+        .frame(height: Look.listHeight)
+        .task(id: Update(modified: session.updated, revision: revision)) {
+            let session = session, previous = transcript
+            let read = await Task.detached(priority: .utility) {
+                Result {
+                    var next = previous ?? SubagentTranscript()
+                    try next.update(session)
+                    return next
+                }
+            }.value
+            guard !Task.isCancelled else { return }
+            switch read {
+            case .success(let next): transcript = next; problem = nil
+            case .failure(let error): problem = error.localizedDescription
+            }
+        }
     }
 }
 
