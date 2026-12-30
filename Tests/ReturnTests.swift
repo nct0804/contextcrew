@@ -273,11 +273,13 @@ enum ReturnTests {
         }
         try w.add(ran("x1", "text(await tools.exec_command({cmd:'probe'}))", [], "shard 9 is behind")
                   + ran("x2", "text(await tools.exec_command({cmd:'both'}))", [item(["type": "CommandExecution", "id": "c4", "command": ["both"], "exit_code": 0, "aggregated_output": "once"])], "once")
-                  + ran("x3", "text('nothing ran')", [], "nothing ran") + ran("x4", "await tools.exec_command({cmd:'bad'})", [], "Script failed\nno"), to: w.file(b))
+                  + ran("x3", "text(load('both').slice(9))", [], String(repeating: "x", count: 900) + "deep") + ran("x4", "await tools.exec_command({cmd:'bad'})", [], "Script failed\nno"), to: w.file(b))
         try w.say("assistant", "Probed", in: b)
-        let calls = Return.read(parts(try w.send("Now?", in: a, task)), tasks: tasks, homes: w.homes) ?? ""
+        let place = parts(try w.send("Now?", in: a, task)), calls = Return.read(place, tasks: tasks, homes: w.homes) ?? ""
         precondition(calls.contains("[1] exec: text(await tools.exec_command({cmd:'probe'}))\nshard 9 is behind") && calls.contains("[2] Shell: both\nonce")
-                     && calls.contains("[3] exec: await tools.exec_command({cmd:'bad'}) → failed\nScript failed") && !calls.contains("nothing ran") && !calls.contains("[4]"), calls)
+                     && calls.contains("[3] exec: text(load('both').slice(9))\nxxx") && calls.contains("[4] exec: await tools.exec_command({cmd:'bad'}) → failed\nScript failed") && !calls.contains("[5]"), calls)
+        let deep = Return.read(place + ["DEEP"], tasks: tasks, homes: w.homes) ?? ""
+        precondition(deep.hasPrefix("[3]: …xxx") && deep.hasSuffix("xdeep\n") && deep.count < 300, deep)
         // What does not fit is one line, and the latest goes first.
         let big = (0..<300).map { i in "word" + String(repeating: "a", count: i + 1) }.joined(separator: "\n")
         try w.add((0..<130).map { item(["type": "CommandExecution", "id": "m\($0)", "command": ["/bin/zsh", "-lc", "job \($0)"], "exit_code": $0 == 40 ? 1 : 0, "aggregated_output": big]) }, to: w.file(b))

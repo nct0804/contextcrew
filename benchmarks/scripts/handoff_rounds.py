@@ -116,7 +116,7 @@ def one(job):
     return line(run.state)
 
 
-FIELDS = ["said_of_20", "ran_of_24", "wrong", "uncached", "cached", "output", "seconds", "lookups"]
+FIELDS = ["said_of_22", "ran_of_24", "wrong", "uncached", "cached", "output", "seconds", "lookups"]
 
 
 def measure(state):
@@ -136,7 +136,13 @@ if __name__ == "__main__":
         out.writerow(["from", "to", "method", "run", *FIELDS])
         for path in sorted(glob.glob(WORK + "/rounds-*/log.json")):
             state = json.load(open(path))
-            if state.get("done"):
+            if state.get("done"):  # scored again, in case the scoring changed
+                run, r = Run(state["name"]), random.Random("rounds" + "".join(state["name"].split("-")[i] for i in (1, 2, 4)))
+                truth = jobs(r)[0]
+                truth = decisions(r)[0] | truth
+                for file in ("final_A.json", "final_B.json"):
+                    run.score(file, dict.fromkeys(state[file]), truth)
+                state = run.state
                 out.writerow(state["name"].split("-")[1:] + measure(state))
     else:
         first, second, runs, methods = sys.argv[2:6]

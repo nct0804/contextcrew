@@ -58,7 +58,8 @@ struct Step {
 
     static func all(in session: LocalSession, from: Int64, to: Int64, time: (String) -> Int64?) throws -> [Step] {
         var calls: [(id: String, time: Int64, what: String)] = [], results: [String: (failed: Bool, output: String)] = [:]
-        // Codex does not always note each command. Then only the call that ran it and what the agent got back are stored.
+        // Codex does not always note each command. Then only the call that ran it and what the agent got back are stored. A call
+        // can also run nothing and only print more of an earlier output, which may be the part that matters.
         var items = 0, open: [String: (items: Int, output: String)] = [:]
         var answers: Set<[UInt8]> = [], first = Int.max
         func add(_ record: [String: Any], at: Int64) {
@@ -86,7 +87,7 @@ struct Step {
                 if type.hasSuffix("_output") {
                     open[id] = (items, text(call["output"]))
                 } else if let name = call["name"] as? String, running.contains(name), let what = (call["input"] ?? call["arguments"]) as? String,
-                          name != "exec" || what.contains("tools."), open[id].map({ $0.items == items }) ?? true {
+                          open[id].map({ $0.items == items }) ?? true {
                     calls.append((id, at, name + ": " + what))
                     let output = open[id]?.output ?? ""
                     results[id] = (output.hasPrefix("Script failed"), output)

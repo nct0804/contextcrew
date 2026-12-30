@@ -531,8 +531,14 @@ enum Return {
         let words = arguments.filter { !$0.isEmpty && $0 != "output" && Int($0).map(wanted.contains) != true && $0.range(of: "^(claude|codex):", options: .regularExpression) == nil }
         if !words.isEmpty, !parts.isEmpty {
             func holding(_ text: String) -> String {
-                let hits = text.split(whereSeparator: \.isNewline).filter { line in words.contains { line.range(of: $0, options: .caseInsensitive) != nil } }
-                return (hits.prefix(40).map { $0.prefix(500) } + (hits.count > 40 ? ["[… \(hits.count - 40) more lines have it.]"] : [])).joined(separator: "\n")
+                // A long line, such as JSON, is shown around the word.
+                let hits = text.split(whereSeparator: \.isNewline).compactMap { line -> String? in
+                    guard let hit = words.compactMap({ line.range(of: $0, options: .caseInsensitive) }).min(by: { $0.lowerBound < $1.lowerBound }) else { return nil }
+                    guard line.count > 500 else { return String(line) }
+                    let start = line.index(hit.lowerBound, offsetBy: -200, limitedBy: line.startIndex) ?? line.startIndex
+                    return (start > line.startIndex ? "…" : "") + line[start...].prefix(500)
+                }
+                return (hits.prefix(40) + (hits.count > 40 ? ["[… \(hits.count - 40) more lines have it.]"] : [])).joined(separator: "\n")
             }
             var found = wanted.isEmpty ? merged(said).map { ($0.role == "user" ? "User" : $0.source.client.agentName, holding($0.text)) } : []
             found += steps.indices.filter { wanted.isEmpty || wanted.contains($0 + 1) }.map { ("[\($0 + 1)]", holding(steps[$0].what + "\n" + steps[$0].output)) }
