@@ -25,10 +25,10 @@ This feature is not in version 0.1.4 yet.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../docs/charts/compared-dark.svg">
-  <img src="../docs/charts/compared-light.svg" width="100%" alt="Facts the other agent knew, of 240: Contextcrew now 240, before 137, a notes file 232, an issue 224, a pasted summary 221. Median time per handoff and back: 27, 28, 58, 64 and 42 seconds.">
+  <img src="../docs/charts/compared-light.svg" width="100%" alt="Facts the other agent knew, of 240: Contextcrew now 240, before 137, a notes file 232, an issue 224, a pasted summary 221. Median time per handoff and back: 29, 28, 58, 64 and 42 seconds.">
 </picture>
 
-Half of the facts asked for were only in the output of commands, which the agent now looks up when it needs them. Claude Code asks you before it does. A pasted summary still used fewer tokens that are not in the cache. Over six rounds, all ways knew everything, and Contextcrew took about half to two thirds of the time ([E27](EXPERIMENTS.md)).
+Half of the facts asked for were only in the output of commands, which the agent now looks up when it needs them. Claude Code asks you before it does. A pasted summary still used fewer tokens that are not in the cache. Over six rounds, all ways knew everything, and Contextcrew took 25 to 40% less time ([E27](EXPERIMENTS.md)). If you stop one agent before it says what it did, the other one can still look that up: 8 of 8 runs ([E28](EXPERIMENTS.md)).
 
 ### Does going back use fewer tokens?
 

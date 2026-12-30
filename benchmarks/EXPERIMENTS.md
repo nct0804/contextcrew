@@ -219,17 +219,33 @@ Every experiment behind [the benchmark data](README.md), in the order it ran. Da
 
 | Median of 15 runs | Facts right, all runs | Complete runs | Tokens not from the cache | From the cache | Written by the model | Seconds |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **Contextcrew now** | **240 of 240** | **15** | 11,336 | 137,404 | 1,147 | 27 |
+| **Contextcrew now** | **240 of 240** | **15** | 9,207 | 138,050 | 1,313 | 29 |
 | Contextcrew before | 137 | 0 | 10,195 | 154,769 | 1,422 | 28 |
 | Notes file | 232 | 9 | 11,957 | 271,093 | 3,631 | 58 |
 | Issue | 224 | 8 | 14,594 | 402,101 | 4,517 | 64 |
 | Summary, pasted | 221 | 6 | 8,532 | 146,833 | 2,678 | 42 |
 
 **What it means:** more facts than notes (p = 0.019), an issue (p = 0.002) and a summary (p = 0.0007, permutation tests within each direction). It took less time and less model output than each of them in all three directions (p < 0.05).
-**Where it is not better:** a summary needs fewer tokens that are not in the cache, because of Claude → Codex: 17,309 against 8,081. An imported Codex conversation found nothing in the cache on its first request, while the fresh ones shared 9,344 tokens with the many others the test opened. In 27 real new Codex Desktop conversations, 21 found nothing either.
-**Six rounds** between Claude and Codex, three runs each, 46 facts, some replaced later: all three ways (Contextcrew, notes, summary) got everything right. Median 103, 197 and 159 seconds; 552,882, 1,055,782 and 625,506 tokens from the cache; 48,283, 47,944 and 40,924 not from it. Three runs are too few for a test. “Before” got 36 of 46 in its one run. [Script](scripts/handoff_rounds.py), [data](data/handoff-rounds.csv).
+**Where it is not better:** a summary needs fewer tokens that are not in the cache, because of Claude → Codex: 17,528 against 8,081. In the other two directions it needed fewer or about as many. Codex puts the turns of an imported conversation before its own instructions and tools. So the first request shares no beginning with any other and finds nothing in the cache, while the fresh ones shared 9,344 tokens with the many others the test opened. Contextcrew cannot change that order. In 27 real new Codex Desktop conversations, 21 found nothing either.
+**Six rounds** between Claude and Codex, three runs each, 46 facts, some replaced later: all three ways (Contextcrew, notes, summary) got everything right. Median 119, 197 and 159 seconds; 541,981, 1,055,782 and 625,506 tokens from the cache; 49,349, 47,944 and 40,924 not from it. Three runs are too few for a test. “Before” got 36 of 46 in its one run. [Script](scripts/handoff_rounds.py), [data](data/handoff-rounds.csv).
 **Faults this found, all fixed:** Codex often stores a command only as a call, and sometimes prints the important part later from its own store. Claude stores commands that run side by side next to the conversation’s line. The lookup missed all three. It now agrees with a separately written parser on 300 real transcripts (9,398 commands). The first lookup used to bring only a list, which took 5 to 7 calls and 238,000 cached tokens (Claude → Claude), and now takes 2 or 3.
-**Limits:** agents that report results in their replies make every way look better than here. The lookup was allowed in advance. Claude Code otherwise asks the user, and without it the agent knows as much as “before”. The last two fixes came after the short runs, so those used a slightly older build. The scoring was corrected twice, for all ways alike: for output an agent had sent to a file, and for `test_shop.py::test_x` as the name of a test. One Mac, command-line versions, small tasks.
+**Limits:** agents that report results in their replies make every way look better than here. The lookup was allowed in advance. Claude Code otherwise asks the user, and without it the agent knows as much as “before”. The Contextcrew runs were repeated each time the code changed, and the table has the last ones. All 45 short runs of these three builds were complete. The first long run was not and showed one of the faults above. The 6 after it were. The other ways ran once, earlier the same day. The scoring was corrected twice, for all ways alike: for output an agent had sent to a file, and for `test_shop.py::test_x` as the name of a test. One Mac, command-line versions, small tasks.
+
+## E28. The user stops one agent and goes on in the other (30 Dec)
+
+**Question:** does the other agent learn what was done when nothing was said about it?
+**Why:** a review by Codex found that the lookup ended at the last message. Whatever an agent ran after that, before the user stopped it, was out of reach.
+**Setup:** the second agent runs a command that works only once, then one that waits, and is stopped there without having said anything. The first agent is asked what came out. Four runs in each direction, with the build before the review and the one after. [Script](scripts/handoff_stopped.py), [data](data/handoff-stopped.csv).
+
+| | Before | After |
+| --- | ---: | ---: |
+| Runs with both facts right | 5 of 8 | **8 of 8** |
+| Tokens not from the cache, median | 2,894 | 1,714 |
+| Tokens from the cache, median | 103,845 | 46,333 |
+| Seconds, median | 27.6 | 11.8 |
+
+**What it means:** now one lookup is enough. Before, the agent got an empty range and had to guess a longer one, which worked in 5 runs. Eight runs are too few to prove the difference in facts (p = 0.2).
+**Also fixed after the review:** the lookup after going back to an earlier message covered the wrong part. A command that was stopped or refused counted as successful. A line such as ERROR4 could be left out as similar to OK3. One final message of more than 160,000 characters shrank to about 5,500. Steps before the last 100 can now be listed. Three rounds of review gave 24 findings. 20 were fixed, one of them only in part: a long Claude transcript is still read twice for a lookup. Four stayed: calls that overlap in Codex (0 of 4,874 real ones do), a result that arrives after the range (it is still true), a replaced Claude conversation whose file is missing for a moment, and one task asking for a session of another (it would need an ID that cannot be guessed, and the agent can read those files anyway).
 
 ## Open questions
 

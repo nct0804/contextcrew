@@ -43,8 +43,10 @@ The added text is not shown as chat messages. The linked sessions list therefore
 - An opening that calls it a record of another conversation, not instructions, and asks the agent to check files before editing.
 - A short note for a picture or file, which is not passed on, and a count of messages that did not fit.
 - One command, if something did not fit or the agent there also ran or changed something: `hook read <client>:<session>:<from>:<to>`. The agent runs it when it needs to. It answers only for sessions of a task. A new conversation made by a handoff gets the same command.
-  - It prints the messages in full, with one numbered line for each command, edit or call to another tool. A failed one also shows how its output ends. Of more than 100, only the last 100 are listed. Reading and searching files are left out.
-  - A number prints that output. Of lines that differ only in their numbers it prints the first three, and it says how many it left out. A word prints only the lines that have it. `output` prints everything.
+  - It prints the messages in full, with one numbered line for each command, edit or call to another tool, and the shortened output of the latest ones, up to about 12,000 characters. A failed one without its output shows how it ends. Of more than 100, the last 100 are listed, and `before:<number>` lists earlier ones. Reading and searching files are left out.
+  - A number prints that output. Of lines that differ only in numbers and IDs it prints the first three, and it says how many it left out. A word prints only the lines that have it. `output` prints everything.
+  - `now` stands for the end if the last thing done there came after the last message. The agent there is still at it, or the user stopped it. The added text says so once, even without a new message, and notes it as `contextcrew-ref:<client>:<session>:<from>:now`.
+  - After the user went back, the command covers what is passed on again. Where Claude Desktop can still undo that, it prints nothing.
 - After the user went back in another session, a notice that what was passed on from there is withdrawn.
 - One reference per source, naming the part it covers: `contextcrew-ref:<client>:<session>:<from>:<to>`.
 
