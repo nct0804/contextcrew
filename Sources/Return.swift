@@ -527,7 +527,7 @@ enum Return {
         }
         steps = steps.enumerated().sorted { ($0.element.time, $0.offset) < ($1.element.time, $1.offset) }.map(\.element)
         let wanted = Set(arguments.compactMap(Int.init)), everything = arguments.contains("output")
-        func full(_ number: Int) -> String { "[\(number)] \(steps[number - 1].what)\n" + (everything ? steps[number - 1].output : steps[number - 1].ends) }
+        func full(_ number: Int) -> String { "[\(number)] \(steps[number - 1].what)\n" + (everything ? steps[number - 1].output : steps[number - 1].brief) }
         let words = arguments.filter { !$0.isEmpty && $0 != "output" && Int($0) == nil && $0.range(of: "^(claude|codex):", options: .regularExpression) == nil }
         if !words.isEmpty, !parts.isEmpty {
             func holding(_ text: String) -> String {
@@ -543,10 +543,12 @@ enum Return {
             let shown = steps.indices.map { $0 + 1 }.filter(wanted.contains).map(full)
             return shown.isEmpty ? nil : shown.joined(separator: "\n\n") + "\n"
         }
+        // The latest ones matter most. A word still finds the others.
+        let earlier = everything ? 0 : max(0, steps.count - 100)
         var text: [String] = [], next = 0
         func addSteps(until time: Int64) {
             var lines: [String] = []
-            while next < steps.count, steps[next].time <= time { next += 1; lines.append(everything ? full(next) : steps[next - 1].line(next)) }
+            while next < steps.count, steps[next].time <= time { next += 1; if next > earlier { lines.append(everything ? full(next) : steps[next - 1].line(next)) } }
             if !lines.isEmpty { text.append(lines.joined(separator: "\n")) }
         }
         for message in merged(said) {
@@ -556,7 +558,7 @@ enum Return {
         addSteps(until: .max)
         guard !text.isEmpty else { return nil }
         if !steps.isEmpty, !everything {
-            text.insert("[A number marks something the agent ran or changed. Add its number to the end of this command to print the output, or a word to print only the lines that have it, such as error.]", at: 0)
+            text.insert("[A number marks something the agent ran or changed. Add its number to the end of this command to print the output, or a word to print only the lines that have it, such as error.\(earlier > 0 ? " The first \(earlier) are not listed." : "")]", at: 0)
         }
         return text.joined(separator: "\n\n") + "\n"
     }

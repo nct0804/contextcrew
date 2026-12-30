@@ -250,7 +250,7 @@ enum ReturnTests {
         try w.say("assistant", "Read it", in: b)
         let long = parts(try w.send("So?", in: a, task))
         let cut = Return.read(long + ["1"], tasks: tasks, homes: w.homes) ?? "", whole = Return.read(long + ["1", "output"], tasks: tasks, homes: w.homes) ?? ""
-        precondition(cut.contains("line 0 ok") && cut.contains("line 899 ok") && !cut.contains("needle") && cut.contains("left out") && whole.contains(log), cut)
+        precondition(cut.contains("line 0 ok\nline 1 ok\nline 2 ok\n[… 447 similar lines]\nline 450 needle\n[… 449 similar lines]") && whole.contains(log), cut)
         precondition(Return.read(long + ["needle"], tasks: tasks, homes: w.homes) == "[1]: line 450 needle\n")
         // Without commands or edits, the note has nothing to add.
         try w.say("user", "Only words", in: b)

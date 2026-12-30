@@ -13,11 +13,24 @@ struct Step {
         "[\(number)] " + Self.short(what, 300) + (failed ? " → failed: " + Self.ending(output, 200) : "")
     }
 
-    // Most of a long output is of no use, and it would stay in the conversation.
-    var ends: String {
-        guard output.count > 4_000 else { return output }
-        let cut = output.count - 3_000
-        return output.prefix(1_000) + "\n[… \(cut) characters left out. Instead of the number, add a word to print the lines that have it, or add the word output for everything.]\n" + output.suffix(2_000)
+    // Most of a long output repeats itself, and it would stay in the conversation. What stands out is kept: of lines that
+    // differ only in their numbers, the first three.
+    var brief: String {
+        guard output.count > 2_000 else { return output }
+        var seen: [String: Int] = [:], kept: [String] = [], similar = 0
+        func addSimilar() {
+            if similar > 0 { kept.append("[… \(similar) similar lines]") }
+            similar = 0
+        }
+        for line in output.components(separatedBy: .newlines) {
+            let shape = line.split(separator: " ").map { $0.contains(where: \.isNumber) ? "#" : $0 }.joined(separator: " ")
+            seen[shape, default: 0] += 1
+            if seen[shape]! > 3 { similar += 1 } else { addSimilar(); kept.append(line) }
+        }
+        addSimilar()
+        let text = kept.joined(separator: "\n")
+        let short = text.count > 4_000 ? text.prefix(1_000) + "\n[… \(text.count - 3_000) characters]\n" + text.suffix(2_000) : text[...]
+        return short.count < output.count ? short + "\n[… marks what was left out. Add a word instead of the number to print every line that has it.]" : output
     }
 
     private static func short(_ text: String, _ limit: Int) -> String {
