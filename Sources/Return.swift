@@ -507,10 +507,46 @@ enum Return {
 
     private static let end = "[End of record]"
 
+    // Collapse repetitive progress logs before clipping a long reply. Preserve both
+    // endpoints and any changed line. Never rewrite a user request or the transcript.
+    static func compactProgress(_ text: String) -> String {
+        guard text.utf16.count > 5_500, text.utf8.count <= 512_000, text.contains("\n") else { return text }
+        let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
+        guard lines.count >= 6 else { return text }
+        var result: [Substring] = []
+        var i = 0
+        while i < lines.count {
+            let first = lines[i]
+            var j = i + 1
+            if first.utf8.count >= 20, let digit = first.firstIndex(where: { $0.isASCII && $0.isNumber }) {
+                let prefix = first[..<digit]
+                let digits = first[digit...].prefix { $0.isASCII && $0.isNumber }
+                let suffix = first[digits.endIndex...]
+                if suffix.hasPrefix(": "), let number = Int(digits), number < Int.max - lines.count {
+                    while j < lines.count {
+                        let next = lines[j]
+                        guard next.hasPrefix(prefix), next.hasSuffix(suffix),
+                              next == "\(prefix)\(number + j - i)\(suffix)" else { break }
+                        j += 1
+                    }
+                }
+            }
+            if j - i >= 6 {
+                result.append(first)
+                result.append("[…]")
+                result.append(lines[j - 1])
+            } else {
+                result.append(contentsOf: lines[i..<j])
+            }
+            i = j
+        }
+        return result.count == lines.count ? text : result.joined(separator: "\n")
+    }
+
     static func text(_ news: News, working: Bool = false) -> String {
         // Nothing in the record may pass as a reference or as its end.
         let messages = news.messages.map {
-            ($0.role == "image" ? "assistant" : $0.role, $0.text.replacingOccurrences(of: mark, with: "contextcrew-ref ", options: .caseInsensitive)
+            ($0.role == "image" ? "assistant" : $0.role, ($0.role == "assistant" ? compactProgress($0.text) : $0.text).replacingOccurrences(of: mark, with: "contextcrew-ref ", options: .caseInsensitive)
                 .replacingOccurrences(of: end, with: "(End of record)", options: .caseInsensitive))
         }
         let references = news.references.joined(separator: "\n"), command = readCommand(news.lookups)

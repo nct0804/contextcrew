@@ -1,0 +1,9 @@
+receiver,model,method,run,prep_ms,wall_ms,input,cached,write,uncached,output,list_usd,hit,unused,reply
+claude,claude-sonnet-5-5,after,1,25,1921,3174,2357,815,817,9,0.0035897,1,,REDIS_URL
+claude,claude-sonnet-5-5,after,2,22,1969,3174,3172,0,2,9,0.0004112,1,,REDIS_URL
+claude,claude-sonnet-5-5,before,1,45,3989,5197,2357,2838,2840,9,0.0116817,0,,UNKNOWN
+claude,claude-sonnet-5-5,before,2,27,2083,5197,5195,0,2,9,0.0006135,0,,UNKNOWN
+codex,gpt-6.3-astra,after,1,55,5801,19691,9344,0,10347,7,,1,,REDIS_URL
+codex,gpt-6.3-astra,after,2,26,5924,19691,9344,0,10347,7,,1,,REDIS_URL
+codex,gpt-6.3-astra,before,1,18,6314,20764,9344,0,11420,5,,0,,UNKNOWN
+codex,gpt-6.3-astra,before,2,25,5360,16829,9344,0,7485,5,,0,,UNKNOWN

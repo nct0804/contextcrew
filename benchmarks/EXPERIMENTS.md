@@ -279,3 +279,11 @@ Every experiment behind [the benchmark data](README.md), in the order it ran. Da
 - Codex's own limit for prompt links near 14,000 characters has not been tested.
 - The first-request cost of a handoff to Claude (about 128,000–135,000 tokens in two handoffs) has not been broken down into connectors, skills and prompt.
 - Measure how much turning off unused connectors saves on each client.
+
+## E30. Long answers, and the newest build in the background (30 Dec)
+
+**Question:** what happens to a fact in the middle of a long answer full of progress lines, and what does the newest build use while its window is closed?
+**Setup:** one answer had 600 numbered lines (“Attempt 17: waiting…”) around the name of a missing setting. Contextcrew now shortens six or more such lines in a row to the first, “[…]” and the last, but only in answers of an agent that are too long to pass on whole. The original conversation stays as it is, and “[…]” still comes with the command that prints everything. The [eight model calls](data/progress-live.csv) are from 29 December.
+**Result:** asked for the setting, Claude and Codex answered “unknown” in 4 of 4 calls without the change and named it in 4 of 4 with it. The added text shrank from 5,197 to 3,174 input tokens in Claude. This was one made-up answer, asked twice per agent.
+**In the background:** the installed build used 0.08 s of processor time in 64 s with the window closed, about 0.1% of a core, and 28 MB of memory. One measurement, a few seconds after the start.
+**Checks:** all tests pass. Before this change, on the build with the subagent view, all 16 scenarios passed and 300 of 300 local transcripts gave the same result as an independent reader.

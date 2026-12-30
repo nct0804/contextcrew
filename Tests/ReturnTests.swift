@@ -675,6 +675,15 @@ enum ReturnTests {
     }
 
     private static func fits(_ w: World) throws {
+        let log = (0..<300).map { "Attempt \($0): waiting for staging connection." }.joined(separator: "\n")
+        let middle = "Integration blocked by CONFIG_PATH."
+        let reply = log + "\n" + middle + "\n" + log
+        let compact = Return.compactProgress(reply)
+        precondition(compact.contains(middle) && compact.contains("Attempt 299:") && compact.utf16.count < 300)
+        precondition(Return.compactProgress(compact) == compact)
+        let changes = (0..<300).map { "Attempt \($0): changed value \($0)" }.joined(separator: "\n")
+        precondition(Return.compactProgress(changes) == changes)
+        precondition(Return.compactProgress("short reply") == "short reply")
         let a = try w.begin(.claude, "Start"), others = try (0..<10).map { try w.begin($0 % 2 == 0 ? .codex : .claude) }
         for (index, ref) in others.enumerated() {
             for turn in 0..<8 {

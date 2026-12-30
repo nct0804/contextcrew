@@ -59,7 +59,7 @@ Contextcrew handles both from the menu bar, and you keep working in each agent�
 | --- | --- | --- |
 | **From → to** | Claude Code ↔ Codex | One Codex account to another, or one Claude account to another |
 | **You click** | **Open in Claude** or **Open in Codex** | The account you want |
-| **What carries over** | Your goal, your requests and the latest messages, in a new linked conversation | The same local conversations, complete |
+| **What carries over** | Your requests and the agent’s replies, in a new linked conversation | The same local conversations, complete |
 | **The app** | Your current agent keeps running | Codex or Claude restarts with the other account, after asking you |
 
 Thinking about a second plan? Read [what providers allow](#am-i-allowed) first. OpenAI limits how many paid accounts work on one device.
@@ -87,12 +87,12 @@ Conversations you hand over stay linked, numbered from the original to the lates
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/charts/flow-dark.svg">
-  <img src="docs/charts/flow-light.svg" width="100%" alt="From a 137 MB Codex conversation with 159 messages, your goal, what you asked and decided, and the latest messages move to a Claude session of 44 turns in 2.5 seconds. Tool output stays behind. You type your next request.">
+  <img src="docs/charts/flow-light.svg" width="100%" alt="A sketch: your requests and the replies of a Codex conversation move to Claude as earlier turns. Tool output stays behind. You type your next request.">
 </picture>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/charts/results-dark.svg">
-  <img src="docs/charts/results-light.svg" width="100%" alt="Messages to paste: 0 instead of 1. Tokens to catch up: 3,698 instead of 33,704. Tokens before you ask: 30,542 instead of 246,830. CPU with the window closed: 0.03% instead of 19%.">
+  <img src="docs/charts/results-light.svg" width="100%" alt="Against keeping a HANDOFF.md: 0 handoff notes to write instead of 1 per change, 240 of 240 facts passed on instead of 232, 29 seconds there and back instead of 58, 1,313 tokens written instead of 3,631.">
 </picture>
 
 ## Switch accounts
@@ -141,7 +141,7 @@ Handing work over is easy to claim and hard to check. So we asked the next agent
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/charts/compared-dark.svg">
-  <img src="docs/charts/compared-light.svg" width="100%" alt="Facts the other agent knew, of 240: Contextcrew now 240, before 137, a notes file 232, an issue 224, a pasted summary 221. Median time per handoff and back: 29, 28, 58, 64 and 42 seconds.">
+  <img src="docs/charts/compared-light.svg" width="100%" alt="Facts the other agent knew, of 240: Contextcrew 240, a notes file 232, an issue 224, a pasted summary 221. Median time per handoff and back: 29, 58, 64 and 42 seconds.">
 </picture>
 
 Version 0.1.5, against asking the first agent to write everything down:
@@ -156,30 +156,15 @@ Version 0.1.5, against asking the first agent to write everything down:
 
 Each run moved a small task between Claude Code and Codex, or between two Claude Code conversations, and back. Half of the facts were only in the output of commands, which the next agent looks up. The tests allowed that lookup in advance. Claude Code otherwise asks you first, and if you decline, the agent knows only what was said. The issue was a local stand-in. [How it was measured](benchmarks/EXPERIMENTS.md#e27-contextcrew-against-the-common-handoffs-30-dec).
 
-A longer task in the two desktop apps, with one handoff, seven window changes and both agents stopped once, ended with [every fact right](benchmarks/EXPERIMENTS.md#e29-one-handoff-in-the-two-desktop-apps-30-dec). It also found a fault, which 0.1.5 fixes.
+A longer task in the two desktop apps, with one handoff, seven window changes and both agents stopped once, ended with [every fact right](benchmarks/EXPERIMENTS.md#e29-one-handoff-in-the-two-desktop-apps-30-dec).
 
-### What a single handoff passes on
+### In the background
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/charts/memory-dark.svg">
-  <img src="docs/charts/memory-light.svg" width="100%" alt="Right answers out of six and tokens added. Contextcrew: 6 and 3,698. Shared notes file: 6 and 33,704. Short, told to read a file: 6 and 31,236. Shorter handoff: 3 and 1,652. Short, file mentioned: 1 and 1,054.">
-</picture>
+With its window closed, the newest build used about 0.1% of one processor core and 28 MB of memory on our Mac ([how it was measured](benchmarks/EXPERIMENTS.md#e30-long-answers-and-the-newest-build-in-the-background-30-dec)).
 
-These runs used version 0.1.4, which passed on at most 14,000 characters. Since 0.1.5 the whole conversation goes over, up to about 200,000 characters, so expect more tokens after the first handover of a long one.
+**What these numbers don’t show.** The tests ran on one Mac, with small tasks, so read them as direction rather than statistics. For a short task with a good summary at hand, pasting that summary is still the most compact way.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/charts/cost-dark.svg">
-  <img src="docs/charts/cost-light.svg" width="100%" alt="Tokens used before you ask: 30,542 with Contextcrew, 246,830 with an earlier wording that ran 6 commands. Tokens stored again after a 3-hour break: 72,654 for a new handoff, 206,921 for a typical long session, 623,604 or more for one in ten.">
-</picture>
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/charts/idle-dark.svg">
-  <img src="docs/charts/idle-light.svg" width="100%" alt="Processor use over 72 seconds. Last build: 17.45% of a core open, 19.12% closed, 190 MB of memory at peak. This release: 0.16% open, 0.03% closed, 53 MB.">
-</picture>
-
-**What these numbers don’t show.** The tests ran on one Mac, mostly once each, so read them as direction rather than statistics. The 0.03% is a fresh start. In daily use we measured [about 0.3%](benchmarks/recheck.md#processor-use-with-the-window-closed) while the closed window kept redrawing its list. Version 0.1.5 no longer does that. A conversation that opens ready to use costs slightly more on its first turn than a pasted message: 6.2 instead of 4.9 credits in Codex, $0.31 instead of $0.27 in Claude.
-
-The [benchmark report](benchmarks/README.md) has all 29 experiments, including the ones that failed, with the measurements and the scripts behind them.
+The [benchmark report](benchmarks/README.md) has all 30 experiments, including the ones that failed, with the measurements and the scripts behind them.
 
 ## Install
 
@@ -251,7 +236,7 @@ Switching accounts is different: you open the same conversation, complete.
 <details>
 <summary><strong>Does switching use tokens?</strong></summary>
 
-Preparing the handoff calls no model. The carried messages count as input when you send your next request, about 3,700 tokens in our test, on top of what the agent always loads. After an account switch, the agent may need to read the conversation again without its cache, so the first message in a long one can use more.
+Preparing the handoff calls no model. The carried messages count as input when you send your next request, on top of what the agent always loads. How many depends on the conversation. The longest handoff, about 200,000 characters, is roughly 50,000 tokens. After an account switch, the agent may need to read the conversation again without its cache, so the first message in a long one can use more.
 
 </details>
 

@@ -145,13 +145,17 @@ def accounts(f):
 
 
 def results(f):
-    f.title("Less to send, less to reload.", "Measured on real conversations.")
+    data, facts = rows("handoff-compare"), ("said_of_7", "ran_of_5", "back_said_of_2", "back_ran_of_2")
+    ours, notes = ([r for r in data if r["method"] == key] for key in ("crewwork", "notes"))
+    right = lambda g: sum(int(r[k]) for r in g for k in facts)
+    seconds = lambda g: median(float(r["seconds"]) for r in g)
+    wrote = lambda g: int(median(int(r["output"]) for r in g))
+    f.title("Nothing to write, nothing lost.", "Against keeping a HANDOFF.md.")
     f.rule(104)
-    cells = [("Messages to paste", "instead of 1", "0", ["click, then type", "your next request"]),
-             ("Tokens to catch up", f"instead of {extra['D']:,}", f"{extra['A']:,}", ["compared with reading", "a shared notes file"]),
-             ("Tokens before you ask", f"instead of {before:,}", f"{after:,}", ["because the new agent", "waits for you"]),
-             ("CPU, window closed", f"instead of {perf['CPU with the window closed (before)']:.0f}%", f"{perf['CPU with the window closed (after)']:g}%",
-              ["share of one core, last", "build and this release"])]
+    cells = [("Handoff notes to write", "instead of 1 per change", "0", ["you switch windows", "and type"]),
+             ("Facts passed on", f"instead of {right(notes)}", f"{right(ours)}", ["of 240, in 15 runs"]),
+             ("Time, there and back", f"instead of {seconds(notes):.0f} s", f"{seconds(ours):.0f} s", ["median of 15 runs"]),
+             ("Tokens written", f"instead of {wrote(notes):,}", f"{wrote(ours):,}", ["by both agents,", "median of 15 runs"])]
     for i, (name, old, new, lines) in enumerate(cells):
         x = i * 256
         f.mono(x, 134, name)
@@ -161,14 +165,14 @@ def results(f):
             f.mono(x, 240 + j * 18, line, 12.5)
         if i:
             f.add(f'<path d="M{x - 22} 122v142" stroke="{f.t["line"]}"/>')
-    f.note(284, "Source.", ["Experiments E10, E14, E17 and E18, 17 to 23 December 2026, one Mac. Mostly single runs."])
+    f.note(284, "Source.", ["Experiment E27, 30 December 2026, one Mac. Data: handoff-compare.csv"])
     f.save("results")
 
 
 def flow(f):
-    f.title("The long session stays behind.", "What matters moves on.")
+    f.title("Tool output stays behind.", "The conversation moves on.")
     top, left, right = 184, 330, 610
-    for x, agent, color, size in [(0, "Codex", "codex", "137 MB, 159 messages"), (right, "Claude", "claude", "44 turns, stored in 2.5 s")]:
+    for x, agent, color, size in [(0, "Codex", "codex", "messages and tool output"), (right, "Claude", "claude", "messages, as earlier turns")]:
         f.robot(x, 108, color)
         f.text(x + 54, 125, agent, 19, weight=600, spacing=-0.3)
         f.mono(x + 54, 144, size)
@@ -188,7 +192,7 @@ def flow(f):
             picks.append((y + 6, size, kind))
             y += 24
     bottom = y
-    names = {0: "your goal, in your words", 1: "what you asked and decided", 4: "the latest messages"}
+    names = {0: "your goal, in your words", 1: "requests and replies", 4: "the latest messages"}
     for i, (y0, size, kind) in enumerate(picks):
         y1 = top + 16 + i * 25 + (28 if i else 0) + (28 if i > 3 else 0)
         f.add(f'<path d="M{size + 28} {y0}H{left}C{left + 130} {y0} {right - 140} {y1} {right - 12} {y1}" fill="none" stroke="{f.t["main"]}" stroke-width="1.3" stroke-opacity=".55"/>')
@@ -200,8 +204,8 @@ def flow(f):
     f.add(f'<rect x="{right}" y="{box}" width="{W - right - 1}" height="44" rx="10" fill="none" stroke="{f.t["ink"]}" stroke-width="1.5"/>')
     f.rect(right + 18, box + 13, 2, 18, "main")
     f.text(right + 28, box + 27, "Type your next request", 15, "soft")
-    f.note(bottom + 16, "Reading the figure.", ["Green moves to the new session, grey tool output stays in the old one. The strip is a sketch;",
-                                               "the numbers are from one real Codex conversation (E17). Claude to Codex works the same way."])
+    f.note(bottom + 16, "Reading the figure.", ["Green moves to the new session, grey tool output stays in the old one. Claude to Codex",
+                                               "works the same way. A sketch, not to scale."])
     f.save("flow")
 
 
@@ -408,10 +412,10 @@ def again(f):
 
 
 def compared(f):
-    data, names = rows("handoff-compare"), (("Contextcrew", "now", "crewwork"), ("Contextcrew", "before", "crewpr"), ("HANDOFF.md", "a notes file", "notes"),
+    data, names = rows("handoff-compare"), (("Contextcrew", "0.1.5", "crewwork"), ("HANDOFF.md", "a notes file", "notes"),
                                             ("GitHub issue", "stand-in", "issue"), ("Summary", "pasted", "summary"))
     facts = ("said_of_7", "ran_of_5", "back_said_of_2", "back_ran_of_2")
-    f.title("Nothing lost in 15 runs, and nothing to write up.", "Before, it passed on only what was said.")
+    f.title("Nothing lost in 15 runs.", "And no notes to write.")
     a = 0
     for x, heading, value, shown in ((0, "Facts the other agent knew, of 240", lambda g: sum(int(r[k]) for r in g for k in facts), "{:.0f}"),
                                      (530, "Time per handoff and back, median", lambda g: median(float(r["seconds"]) for r in g), "{:.0f} s")):
