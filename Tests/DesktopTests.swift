@@ -133,6 +133,59 @@ struct DesktopTests {
             return name
         }
         let name = try add(a, in: projects)
+        // A fork is not a rewind. Only an explicit chain in the same workspace qualifies.
+        let original = UUID(), mid = UUID(), child = UUID()
+        let stable = "local_" + original.uuidString.lowercased()
+        let metadata = try a.folder(create: false)!.appendingPathComponent(stable + ".json")
+        var state: [String:Any] = ["sessionId":stable, "recordKind":"ccd", "cliSessionId":child.uuidString,
+                                   "cwd":"/test", "originCwd":"/test", "isArchived":false]
+        try JSONSerialization.data(withJSONObject:state).write(to:metadata)
+        precondition(a.replacement(root:original,current:original,project:"/test") == nil)
+        state["pendingRewind"] = ["forkPoint":UUID().uuidString,"cliSessionId":child.uuidString]
+        try JSONSerialization.data(withJSONObject:state).write(to:metadata)
+        precondition(a.pendingRewind(root:original,current:child,project:"/test"))
+        precondition(!a.pendingRewind(root:original,current:original,project:"/test"))
+        precondition(!a.pendingRewind(root:original,current:child,project:"/other"))
+        // While the user can undo going back, a lookup does not show what may be withdrawn.
+        let store = root.appendingPathComponent("lookup"), tasks = root.appendingPathComponent("lookup.json"), folder = store.appendingPathComponent("projects/test")
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        try JSONSerialization.data(withJSONObject: ["type":"user","uuid":UUID().uuidString.lowercased(),"parentUuid":NSNull(),"sessionId":child.uuidString.lowercased(),"cwd":"/test","isSidechain":false,
+                                                    "timestamp":"2026-12-01T10:00:00.000Z","message":["role":"user","content":"Hello"]] as [String:Any]).write(to: folder.appendingPathComponent(child.uuidString.lowercased() + ".jsonl"))
+        func look(_ session: UUID, saved: UUID) throws -> String? {
+            struct Archive: Encodable { let version = 1; let tasks: [TaskRecord] }
+            try JSONEncoder().encode(Archive(tasks: [TaskRecord(id: UUID(), project: "/test", sessions: [SessionRef(client: .claude, uuid: saved), SessionRef(client: .codex, uuid: UUID())],
+                                                                created: Date(), updated: Date(), rewindRoots: [saved.uuidString: original])])).write(to: tasks)
+            return Return.read(["claude:\(session.uuidString):0:now"], tasks: tasks, homes: [SessionHome(client: .claude, directory: store, label: "Test")], index: a)
+        }
+        let undoable = try look(child, saved: child)
+        precondition(undoable == nil)
+        let live = SessionRef(client: .claude, uuid: child), incoming = SessionRef(client: .claude, uuid: UUID())
+        var pendingTask = TaskRecord(id: UUID(), project: "/test", sessions: [live, SessionRef(client: .codex, uuid: UUID())],
+                                     created: Date(), updated: Date(), rewindRoots: [child.uuidString: original])
+        precondition(Return.firstSubmit(incoming, task: pendingTask, index: a, window: original)?.sessions.first == incoming)
+        precondition(Return.firstSubmit(incoming, task: pendingTask, index: a, window: UUID()) == nil)
+        precondition(Return.firstSubmit(incoming, task: pendingTask, index: a, window: nil) == nil)
+        pendingTask.left = [incoming]
+        precondition(Return.firstSubmit(incoming, task: pendingTask, index: a, window: original) == nil)
+        pendingTask.left = nil
+        state["pendingRewind"] = nil
+        state["rewindEdges"] = [["parent":original.uuidString,"child":mid.uuidString,"cwd":"/test"],
+                                ["parent":mid.uuidString,"child":child.uuidString,"cwd":"/test"]]
+        try JSONSerialization.data(withJSONObject:state).write(to:metadata)
+        precondition(Return.firstSubmit(incoming, task: pendingTask, index: a, window: original) == nil)
+        precondition(a.replacement(root:original,current:original,project:"/test") == child)
+        precondition(a.replacement(root:original,current:mid,project:"/elsewhere") == nil)
+        // Once it is final, the lookup finds the new session at once, also before the app has saved it.
+        let replaced = try look(child, saved: original), withdrawn = try look(original, saved: original)
+        precondition(replaced == "User: Hello\n" && withdrawn == nil, replaced ?? "")
+        let oldRef = SessionRef(client:.claude,uuid:original), newRef = SessionRef(client:.claude,uuid:child)
+        let otherRef = SessionRef(client:.codex,uuid:UUID())
+        var previous = TaskRecord(id:UUID(),project:"/test",sessions:[oldRef,otherRef],created:Date(),updated:Date())
+        let restored = previous.followingRewinds(in:a) { $0 == newRef }
+        precondition(restored.sessions == [newRef,otherRef] && restored.left == [oldRef])
+        previous.left = [newRef]
+        precondition(previous.followingRewinds(in:a) { _ in true } == previous)
+        try fm.removeItem(at:metadata)
         let copied = try workspace.seed(b, from: [a])
         precondition(copied == 1)
         let file = try b.folder(create: false)!.appendingPathComponent(name + ".json")

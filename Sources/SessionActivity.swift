@@ -29,6 +29,26 @@ enum SessionActivity: Equatable, Sendable {
         let pid: Int32
         let status: String?
         let procStart: String?
+        let hostSessionId, entrypoint, kind, cwd: String?
+    }
+
+    // Desktop publishes the running CLI identity before committing its rewind edge.
+    static func claudeWindow(for id: UUID, project: String, home: URL) -> UUID? {
+        let directory = home.appendingPathComponent("sessions")
+        var windows = Set<UUID>()
+        for name in Transcript.names(directory) where name.hasSuffix(".json") {
+            guard let pid = Int32(name.dropLast(5)),
+                  let file = openRegular(directory.appendingPathComponent(name)), file.size <= 64 * 1_024,
+                  let bytes = try? file.handle.read(upToCount: 64 * 1_024),
+                  let record = try? JSONDecoder().decode(ClaudeProcess.self, from: bytes),
+                  record.pid == pid, record.entrypoint == "claude-desktop", record.kind == "interactive",
+                  UUID(uuidString: record.sessionId) == id, record.cwd == project,
+                  let host = record.hostSessionId, host.hasPrefix("local_"),
+                  let window = UUID(uuidString: String(host.dropFirst(6))),
+                  isSameProcess(pid, procStart: record.procStart) else { continue }
+            windows.insert(window)
+        }
+        return windows.count == 1 ? windows.first : nil
     }
 
     // Claude Code writes <config dir>/sessions/<pid>.json while it is alive. "waiting" is a

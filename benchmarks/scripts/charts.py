@@ -407,9 +407,23 @@ def again(f):
     f.save("again")
 
 
+def compared(f):
+    data, names = rows("handoff-compare"), (("Contextcrew", "now", "crewwork"), ("Contextcrew", "before", "crewpr"), ("HANDOFF.md", "a notes file", "notes"),
+                                            ("GitHub issue", "stand-in", "issue"), ("Summary", "pasted", "summary"))
+    facts = ("said_of_7", "ran_of_5", "back_said_of_2", "back_ran_of_2")
+    f.title("Nothing lost in 15 runs, and nothing to write up.", "Before, it passed on only what was said.")
+    a = 0
+    for x, heading, value, shown in ((0, "Facts the other agent knew, of 240", lambda g: sum(int(r[k]) for r in g for k in facts), "{:.0f}"),
+                                     (530, "Time per handoff and back, median", lambda g: median(float(r["seconds"]) for r in g), "{:.0f} s")):
+        a = f.bars(x, 118, 470, heading, [(name, note, v := value([r for r in data if r["method"] == key]), shown.format(v), key == "crewwork") for name, note, key in names], 130, 60)
+    f.note(a + 4, "Method.", ["15 runs each: Claude to Claude, Claude to Codex, Codex to Claude. Same task, models and questions. The agents were",
+                              "allowed to run the lookup, which Claude Code otherwise asks about. Data: handoff-compare.csv"])
+    f.save("compared")
+
+
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
-    for draw in (sessions, accounts, results, flow, switch, relay, memory, cost, idle, price, away, returning, again):
+    for draw in (sessions, accounts, results, flow, switch, relay, memory, cost, idle, price, away, returning, again, compared):
         for theme in THEMES:
             draw(Figure(theme))
     print("Wrote", OUT.relative_to(ROOT))

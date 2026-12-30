@@ -87,11 +87,11 @@ enum ReturnTests {
                 ? ["type": "response_item", "timestamp": time(), "payload": ["type": "message", "role": "developer", "content": [["type": "input_text", "text": added]]] as [String: Any]]
                 : claude("attachment", "", in: ref.uuid, ["attachment": ["type": "hook_additional_context", "content": [added]] as [String: Any]])], to: file(ref))
         }
-        func answer(_ ref: SessionRef, _ task: TaskRecord, path: String? = nil, homes: [SessionHome]? = nil) throws -> [String: Any]? {
+        func answer(_ ref: SessionRef, _ task: TaskRecord, path: String? = nil, homes: [SessionHome]? = nil, prompt: String = "Hello") throws -> [String: Any]? {
             let tasks = root.appendingPathComponent("tasks.json")
             struct Archive: Encodable { let version = 1; let tasks: [TaskRecord] }
             try JSONEncoder().encode(Archive(tasks: [task])).write(to: tasks)
-            var event: [String: Any] = ["session_id": ref.uuid.uuidString.lowercased(), "prompt": "Hello"]
+            var event: [String: Any] = ["session_id": ref.uuid.uuidString.lowercased(), "prompt": prompt]
             event["transcript_path"] = path
             let reply = Return.reply(to: try JSONSerialization.data(withJSONObject: event), client: ref.client, tasks: tasks, homes: homes ?? self.homes)
             return try reply.flatMap { try JSONSerialization.jsonObject(with: $0) as? [String: Any] }
@@ -127,6 +127,11 @@ enum ReturnTests {
         try? FileManager.default.removeItem(at: root)
         var count = 0
         func world() throws -> World { count += 1; return try World(root.appendingPathComponent("\(count)")) }
+        try relayStress(world())
+        try importedEnding(world())
+        try readsWhatDidNotFit(world())
+        try readsWhatWasDone(world())
+        try looksUpWhatIsEasilyLost(world())
         try goesBackAndForth(world())
         try codexGoesBack(world())
         try codexGoesBackWithinTheFile(world())
@@ -143,7 +148,220 @@ enum ReturnTests {
         try unreadableFiles(world())
         try otherPlaces(world())
         try newSessions(world())
+        try visibleHistory(world())
         print("Return: updates, going back, copies, limits and unreadable files passed.")
+    }
+
+    private static func relayStress(_ w: World) throws {
+        let a = try w.begin(.claude, "Initial"), b = try w.begin(.codex), task = w.task(a, b)
+        let root = w.last[a.uuid]!
+        try w.add([w.event(["type": "padding", "data": String(repeating: "x", count: 260000)])], to: w.file(b))
+        try w.say("user", "Obsolete", in: a)
+        let paused = Return.news(for: w.session(b), task: task, homes: w.homes, pending: [a])
+        precondition(paused.rewound && !paused.isEmpty && paused.messages.isEmpty)
+        precondition(Return.text(paused).contains("withdrawn"))
+        try check(w.send("Check", in: b, task).contains("Obsolete"))
+        try w.add([w.claude("user", "Replacement", in: a.uuid, after: root)], to: w.file(a))
+        let replacement = try w.send("Again", in: b, task)
+        precondition(replacement.contains("withdrawn") && replacement.contains("Replacement") && !replacement.contains("Obsolete"))
+        precondition(w.added(b, task).isEmpty)
+        for _ in 0..<4 {
+            try w.add([["type":"compacted","timestamp":w.time(),"payload":["message":"short"]]], to:w.file(b))
+            try check(w.send("Continue", in: b, task).contains("Replacement"))
+            precondition(w.added(b, task).isEmpty)
+        }
+        try w.add([["type":"last-prompt","rewound":true,"leafUuid":root]], to:w.file(a))
+        let removed = try w.send("After deletion", in:b, task)
+        precondition(removed.contains("withdrawn") && !removed.contains("Replacement") && w.added(b, task).isEmpty)
+        try w.say("user", "Queue", in:b)
+        try check(w.send("Reply", in:a, task).contains("Queue"))
+        let before = w.last[a.uuid]!
+        try w.add([w.claude("system", "", in:a.uuid, after:.some(nil), ["subtype":"compact_boundary","logicalParentUuid":before]),
+                   w.claude("user","Not a user decision",in:a.uuid,["isCompactSummary":true])],to:w.file(a))
+        try check(w.send("Resume", in:a, task).contains("Queue"))
+        precondition(w.added(a, task).isEmpty && !w.added(b, task).contains("Not a user decision"))
+    }
+
+    // The last answer an import brought stays, although the first new one follows it directly.
+    private static func importedEnding(_ w: World) throws {
+        let a = try w.begin(.codex, "[Contextcrew imported excerpts of a test]\n\nOriginal request")
+        try w.say("assistant", "Blocked by: DB_STAGE", in: a)
+        try w.say("assistant", CodexImport.endMark, in: a)
+        try w.say("assistant", "First live reply", in: a)
+        let b = try w.begin(.claude, "Other"), task = w.task(a, b)
+        let all = try Return.history(task, homes: w.homes, required: a).map(\.text)
+        precondition(all.contains { $0.contains("DB_STAGE") } && all.contains("First live reply"), "\(all)")
+    }
+
+    private static func readsWhatDidNotFit(_ w: World) throws {
+        let a = try w.begin(.claude, "Start"), b = try w.begin(.codex), other = try w.begin(.claude, "SECRET"), task = w.task(a, b)
+        try w.say("user", "Short", in: a)
+        let short = try w.send("One", in: b, task)
+        precondition(short.contains("Short") && !short.contains("' read "), short)
+        let log = (0..<400).map { "12:00:\($0) worker \($0 % 7) is alive" }
+        try w.say("user", "Run it", in: a)
+        try w.say("assistant", (log[..<200] + ["It needs REDIS_URL."] + log[200...]).joined(separator: "\n"), in: a)
+        let long = w.added(b, task), tasks = w.root.appendingPathComponent("tasks.json")
+        precondition(!long.contains("REDIS_URL") && long.utf16.count < 10_000, "\(long.utf16.count)")
+        let parts = long.components(separatedBy: "/hook' read ")[1].prefix { $0 != "]" && $0 != " " }
+        let found = Return.read([String(parts)], tasks: tasks, homes: w.homes)
+        precondition(found?.contains("REDIS_URL") == true && found?.contains("User: Run it") == true && found?.contains("Short") == false, found ?? "")
+        for wrong in ["claude:\(other.uuid.uuidString):0:9999999999999", "../../etc", "", "claude:\(a.uuid.uuidString):9999999999998:9999999999999"] {
+            precondition(Return.read([wrong], tasks: tasks, homes: w.homes) == nil, wrong)
+        }
+    }
+
+    // Commands and edits are not passed on, but the note names the command that lists them.
+    private static func readsWhatWasDone(_ w: World) throws {
+        let a = try w.begin(.claude, "Start"), b = try w.begin(.codex), task = w.task(a, b), tasks = w.root.appendingPathComponent("tasks.json")
+        func use(_ id: String, _ name: String, _ input: [String: Any]) -> [String: Any] { ["type": "tool_use", "id": id, "name": name, "input": input] }
+        func result(_ id: String, _ text: String, failed: Bool = false) -> [[String: Any]] { [["type": "tool_result", "tool_use_id": id, "content": text, "is_error": failed]] }
+        func parts(_ note: String) -> [String] { note.components(separatedBy: "/hook' read ")[1].prefix { $0 != "]" && !$0.isNewline }.split(separator: " ").map(String.init).filter { $0.contains(":") } }
+        try w.say("user", "Run the tests", in: a)
+        try w.add([w.claude("assistant", [use("t1", "Bash", ["command": "make test"]), use("t2", "Read", ["file_path": "/x/seen.py"]),
+                                          use("t3", "Bash", ["command": "'/h/Contextcrew/hook' read claude:1"])], in: a.uuid)].map { row in
+            var row = row, message = row["message"] as! [String: Any]
+            message["id"] = "msg_1"
+            row["message"] = message
+            return row
+        }, to: w.file(a))
+        let call = w.last[a.uuid]!
+        // Side by side, each result follows the call, and only one of them is followed by the reply.
+        try w.add([w.claude("user", result("t1", String(repeating: "fine ", count: 90) + "E-77 at the end", failed: true), in: a.uuid, after: call),
+                   w.claude("user", result("t2", "SEEN"), in: a.uuid, after: call)], to: w.file(a))
+        // Another call of the same answer, stored beside the line that goes on, and a copy of it that is no call.
+        let beside = { (kind: String, id: String) in
+            var row = w.claude("assistant", [use(id, "Bash", ["command": "make \(id)"])], in: a.uuid, after: call)
+            row["message"] = ["role": "assistant", "id": "msg_1", "content": [use(id, "Bash", ["command": "make \(id)"])]] as [String: Any]
+            row["type"] = kind
+            return row
+        }
+        let end = w.last[a.uuid]!
+        try w.add([beside("assistant", "lint"), beside("api-request-blob", "copy")], to: w.file(a))
+        try w.add([w.claude("assistant", "It failed.", in: a.uuid, after: end)], to: w.file(a))
+        let note = try w.send("Go on", in: b, task)
+        precondition(note.contains("It failed.") && !note.contains("make test") && note.contains("commands run there"), note)
+        let list = Return.read(parts(note), tasks: tasks, homes: w.homes) ?? ""
+        precondition(list.contains("[1] Bash: make test → failed\nfine fine") && list.contains("E-77 at the end") && list.contains("[2] Bash: make lint") && !list.contains("make copy") && !list.contains("[3]") && !list.contains("SEEN"), list)
+        let position = { (text: String) in list.range(of: text)!.lowerBound }
+        precondition(position("Run the tests") < position("make test") && position("make test") < position("It failed."), list)
+        let full = Return.read(parts(note) + ["1"], tasks: tasks, homes: w.homes) ?? ""
+        precondition(full.hasPrefix("[1] Bash: make test\nfine fine") && !full.contains("It failed."), full)
+        precondition(Return.read(parts(note) + ["77"], tasks: tasks, homes: w.homes)?.hasPrefix("[1]: fine fine") == true, "A number that is no step is looked for.")
+        let word = Return.read(parts(note) + ["e-77"], tasks: tasks, homes: w.homes) ?? ""
+        precondition(word.hasPrefix("[1]: fine fine") && !word.contains("It failed."), word)
+        precondition(Return.read(parts(note) + ["FAILED"], tasks: tasks, homes: w.homes) == "Claude Code: It failed.\n")
+        precondition(Return.read(parts(note) + ["zebra"], tasks: tasks, homes: w.homes) == "No line has that.\n")
+
+        func item(_ fields: [String: Any]) -> [String: Any] { w.event(["type": "item_completed", "item": fields]) }
+        try w.add([item(["type": "CommandExecution", "id": "c1", "command": ["/bin/zsh", "-lc", "swift build"], "exit_code": 65, "aggregated_output": "no such module"]),
+                   item(["type": "FileChange", "id": "c2", "status": "completed", "changes": ["/x/shop.py": ["type": "update", "unified_diff": "+basket"]]])], to: w.file(b))
+        try w.say("assistant", "Built", in: b)
+        let back = try w.send("And?", in: a, task), other = Return.read(parts(back), tasks: tasks, homes: w.homes) ?? ""
+        precondition(other.contains("[1] Shell: swift build → failed\nExit code 65\nno such module\n\n[2] Edit: /x/shop.py\n/x/shop.py\n+basket"), other)
+        precondition(Return.read(parts(back) + ["output"], tasks: tasks, homes: w.homes)?.contains("+basket") == true)
+        let log = (0..<900).map { "line \($0) \($0 == 450 ? "needle" : "ok")" }.joined(separator: "\n")
+        try w.add([item(["type": "CommandExecution", "id": "c3", "command": ["/bin/zsh", "-lc", "cat log"], "exit_code": 0, "aggregated_output": log])], to: w.file(b))
+        try w.say("assistant", "Read it", in: b)
+        let long = parts(try w.send("So?", in: a, task))
+        let cut = Return.read(long + ["1"], tasks: tasks, homes: w.homes) ?? "", whole = Return.read(long + ["1", "output"], tasks: tasks, homes: w.homes) ?? ""
+        precondition(cut.contains("line 0 ok\nline 1 ok\nline 2 ok\n[… 447 similar lines]\nline 450 needle\n[… 449 similar lines]") && whole.contains(log), cut)
+        precondition(Return.read(long + ["needle"], tasks: tasks, homes: w.homes) == "[1]: line 450 needle\n")
+        // Codex can store only the call, or the call and the command inside it.
+        func ran(_ id: String, _ code: String, _ inside: [[String: Any]], _ output: String) -> [[String: Any]] {
+            func row(_ fields: [String: Any]) -> [String: Any] { ["type": "response_item", "timestamp": w.time(), "payload": fields.merging(["call_id": id]) { $1 }] }
+            return [row(["type": "custom_tool_call", "name": "exec", "input": code])] + inside + [row(["type": "custom_tool_call_output", "output": [["type": "input_text", "text": output]]])]
+        }
+        try w.add(ran("x1", "text(await tools.exec_command({cmd:'probe'}))", [], "shard 9 is behind")
+                  + ran("x2", "text(await tools.exec_command({cmd:'both'}))", [item(["type": "CommandExecution", "id": "c4", "command": ["both"], "exit_code": 0, "aggregated_output": "once"])], "once")
+                  + ran("x3", "text(load('both').slice(9))", [], String(repeating: "x", count: 900) + "deep") + ran("x4", "await tools.exec_command({cmd:'bad'})", [], "Script failed\nno"), to: w.file(b))
+        try w.say("assistant", "Probed", in: b)
+        let place = parts(try w.send("Now?", in: a, task)), calls = Return.read(place, tasks: tasks, homes: w.homes) ?? ""
+        precondition(calls.contains("[1] exec: text(await tools.exec_command({cmd:'probe'}))\nshard 9 is behind") && calls.contains("[2] Shell: both\nonce")
+                     && calls.contains("[3] exec: text(load('both').slice(9))\nxxx") && calls.contains("[4] exec: await tools.exec_command({cmd:'bad'}) → failed\nScript failed") && !calls.contains("[5]"), calls)
+        let deep = Return.read(place + ["DEEP"], tasks: tasks, homes: w.homes) ?? ""
+        precondition(deep.hasPrefix("[3]: …xxx") && deep.hasSuffix("xdeep\n") && deep.count < 300, deep)
+        // What does not fit is one line, and the latest goes first.
+        let big = (0..<300).map { i in "word" + String(repeating: "a", count: i + 1) }.joined(separator: "\n")
+        try w.add((0..<130).map { item(["type": "CommandExecution", "id": "m\($0)", "command": ["/bin/zsh", "-lc", "job \($0)"], "exit_code": $0 == 40 ? 1 : 0, "aggregated_output": big]) }, to: w.file(b))
+        try w.say("assistant", "Many", in: b)
+        let all = parts(try w.send("Then?", in: a, task)), many = Return.read(all, tasks: tasks, homes: w.homes) ?? ""
+        precondition(many.count < 28_000 && many.contains("[130] Shell: job 129\nword") && many.contains("[41] Shell: job 40 → failed: …") && many.contains("The first 30 are not listed: before:31 ")
+                     && !many.contains("[30] ") && many.contains("[31] "), "\(many.count) " + many.prefix(600))
+        let early = Return.read(all + ["before:31"], tasks: tasks, homes: w.homes) ?? ""
+        precondition(early.contains("[1] Shell: job 0\n") && early.contains("[30] ") && !early.contains("[31] ") && !early.contains("Many") && !early.contains("not listed"), early)
+        // Without commands or edits, the note has nothing to add.
+        try w.say("user", "Only words", in: b)
+        try check(!w.send("Fine", in: a, task).contains("' read "))
+    }
+
+    private static func looksUpWhatIsEasilyLost(_ w: World) throws {
+        func parts(_ note: String) -> [String] { (note.components(separatedBy: "/hook' read ").dropFirst().first ?? "").prefix { $0 != "]" && !$0.isNewline }.split(separator: " ").map(String.init).filter { $0.contains(":") } }
+        func ran(_ command: [String], _ output: String, _ fields: [String: Any] = ["exit_code": 0]) -> [String: Any] {
+            w.event(["type": "item_completed", "item": ["type": "CommandExecution", "id": UUID().uuidString, "command": command, "aggregated_output": output].merging(fields) { $1 }])
+        }
+        let tasks = w.root.appendingPathComponent("tasks.json"), a = try w.begin(.claude, "Start"), b = try w.begin(.codex), task = w.task(a, b)
+        func look(_ parts: [String]) -> String { Return.read(parts, tasks: tasks, homes: w.homes) ?? "" }
+
+        // The user stopped the agent before it said anything, and it had already run something.
+        try w.say("user", "Deploy it", in: b)
+        try w.add([ran(["/bin/zsh", "-lc", "make deploy"], "half done", ["status": "failed"]), ran(["git", "status", "--short"], "M shop.py")], to: w.file(b))
+        let stopped = parts(try w.send("What happened?", in: a, task)), first = look(stopped)
+        precondition(first.contains("[1] Shell: make deploy → failed\nNo exit code\nhalf done"), first)
+        precondition(first.contains("[2] Shell: git status --short\nM shop.py"), first)
+        // The same command also finds what came later, and an update stays although a later one follows it.
+        try w.say("assistant", "Looking", in: b)
+        try w.add([ran(["/bin/zsh", "-lc", "ls"], "shop.py")], to: w.file(b))
+        let working = parts(try w.send("And?", in: a, task))
+        try w.say("assistant", "Finished", in: b)
+        precondition(look(stopped).contains("Shell: ls") && look(working).contains("Finished"), look(working))
+        try w.add([ran(["/bin/zsh", "-lc", "make"], "ok")], to: w.file(b))
+        try w.say("assistant", "Built", in: b)
+        let closed = parts(try w.send("So?", in: a, task))
+        try w.say("assistant", "Later", in: b)
+        precondition(look(closed).contains("Codex: Built") && !look(closed).contains("Later"), look(closed))
+
+        // The message came first, and only then the agent ran something. That is told once, without a message.
+        try w.say("user", "Migrate", in: b)
+        try check(!w.send("Hm", in: a, task).contains("' read "))
+        try w.add([ran(["/bin/zsh", "-lc", "make migrate"], "table locked")], to: w.file(b))
+        let alone = try w.send("Status?", in: a, task)
+        precondition(alone.contains("after its last message") && !alone.contains("Migrate") && look(parts(alone)).contains("Shell: make migrate\ntable locked"), alone)
+        precondition(w.added(a, task).isEmpty, w.added(a, task))
+        try w.say("assistant", "Locked", in: b)
+        try check(w.send("And now?", in: a, task).contains("Codex: Locked"))
+        _ = look(closed + ["before:\(Int.min)"])
+        // Reading is no work, also after the last message.
+        try w.say("assistant", "Read", in: a)
+        try w.add([w.claude("assistant", [["type": "tool_use", "id": "r1", "name": "Read", "input": ["file_path": "/x"]] as [String: Any]], in: a.uuid)], to: w.file(a))
+        try check(!w.send("Go", in: b, task).contains(":now"))
+        // Unless something else ran beside it.
+        let leaf = w.last[a.uuid]!
+        try w.add([["name": "Bash", "input": ["command": "make beside"]], ["name": "Read", "input": ["file_path": "/y"]]].map { (call: [String: Any]) in
+            var row = w.claude("assistant", "", in: a.uuid, after: leaf)
+            row["message"] = ["role": "assistant", "id": "msg_9", "content": [call.merging(["type": "tool_use", "id": UUID().uuidString]) { $1 }]] as [String: Any]
+            return row
+        }, to: w.file(a))
+        let beside = try w.send("Go on", in: b, task)
+        precondition(beside.contains(":now") && look(parts(beside)).contains("Bash: make beside"), beside)
+
+        // After going back, the lookup covers what counts now, although it ends before the last note did.
+        func use(_ command: String) -> [[String: Any]] { [["type": "tool_use", "id": UUID().uuidString, "name": "Bash", "input": ["command": command]]] }
+        try w.add([w.claude("assistant", use("make early"), in: a.uuid)], to: w.file(a))
+        try w.say("assistant", "Early", in: a)
+        let place = w.last[a.uuid]!
+        try w.say("user", "Withdrawn", in: a)
+        try check(w.send("Hm", in: b, task).contains("Withdrawn"))
+        try w.add([["type": "last-prompt", "rewound": true, "leafUuid": place]], to: w.file(a))
+        let back = try w.send("Now?", in: b, task)
+        precondition(back.contains("withdrawn") && look(parts(back)).contains("Bash: make early") && !look(parts(back)).contains("Withdrawn"), back + look(parts(back)))
+        for wrong in ["codex:\(b.uuid.uuidString):\(Int64.min):\(Int64.max)", "codex:\(b.uuid.uuidString):5:4"] { precondition(look([wrong]).isEmpty, wrong) }
+
+        let capitals = Step(time: 0, what: "", failed: false, output: (0..<400).map { ["ADD1", "ADD2", "ADD3", "ADD4"][$0 % 4] }.joined(separator: "\n") + "\nBAD4\n" + String(repeating: "x", count: 900))
+        precondition(capitals.brief.contains("BAD4") && capitals.brief.count < 1_000, capitals.brief)
+        // Lines that differ in a word are not similar, even if a number is attached to it.
+        let log = Step(time: 0, what: "", failed: false, output: (0..<400).map { $0 == 300 ? "ERROR\($0): 3f2a\($0)" : "OK\($0): 3f2a\($0)" }.joined(separator: "\n"))
+        precondition(log.brief == "OK0: 3f2a0\nOK1: 3f2a1\nOK2: 3f2a2\n[… 297 similar lines]\nERROR300: 3f2a300\n[… 99 similar lines]", log.brief)
     }
 
     private static func goesBackAndForth(_ w: World) throws {
@@ -387,8 +605,8 @@ enum ReturnTests {
             return new
         }
         let b = try w.begin(.codex, "Plan the shop"), a = try w.begin(.claude), id = a.uuid
-        try w.add([w.claude("user", "From Claude", in: id)], to: w.file(a))
-        try check(w.send("One", in: b, w.task(b, a)).contains("From Claude"))
+        try w.add([w.claude("user", "Fork source marker QX37", in: id)], to: w.file(a))
+        try check(w.send("One", in: b, w.task(b, a)).contains("Fork source marker QX37"))
         let f = try fork(b)
         try w.say("user", "Only in the first", in: b)
         try w.add([w.claude("user", "Later in Claude", in: id)], to: w.file(a))
@@ -400,7 +618,7 @@ enum ReturnTests {
         let kept = try Data(contentsOf: w.file(f)).split(separator: 10)[0].count + 1
         try w.add([w.meta(early.uuid, ["forked_from_id": name, "history_base": ["thread_id": name, "end_byte_offset": kept] as [String: Any]])], to: w.file(early))
         let news = w.added(early, w.task(b, a, f, early))
-        precondition(news.contains("Only in the first") && news.contains("Later in Claude") && news.contains("Two") && !news.contains("Plan") && !news.contains("From Claude"), news)
+        precondition(news.contains("Only in the first") && news.contains("Later in Claude") && news.contains("Two") && !news.contains("Plan") && !news.contains("Fork source marker QX37"), news)
     }
 
     private static func kindsOfMessages(_ w: World) throws {
@@ -418,6 +636,21 @@ enum ReturnTests {
                    w.event(["type": "item_completed", "item": ["type": "UserMessage", "content": [["type": "text", "text": "Hi"], ["type": "image", "url": "x"]]] as [String: Any]]),
                    w.event(["type": "turn_aborted"])], to: w.file(b))
         try check(w.said(b) == [SessionDiscovery.fileNote, "Hi\n" + SessionDiscovery.fileNote])
+
+        // A background task or another session can wake Claude after its answer. The next answer does not replace it.
+        let d = try w.begin(.codex), c = try w.begin(.claude, "Which name?")
+        func reply(_ text: String, _ reason: String) -> [String: Any] {
+            w.claude("assistant", "", in: c.uuid, ["message": ["role": "assistant", "stop_reason": reason, "content": [["type": "text", "text": text]]] as [String: Any]])
+        }
+        try w.add([reply("Let me look", "tool_use"), reply("The name is Numbat", "end_turn"),
+                   w.claude("user", "<task-notification>done</task-notification>", in: c.uuid, ["origin": ["kind": "task-notification"], "turnOrigin": "task_notification"]),
+                   reply("Reading the result", "tool_use"), reply("The build is done", "end_turn")], to: w.file(c))
+        try check(w.said(c) == ["Which name?", "The name is Numbat", "The build is done"])
+        let source = SessionDiscovery.read(w.file(c), in: w.session(c).home, includeTitle: true)!
+        let handed = try SessionDiscovery.handoff(for: source).messages.map(\.text)
+        precondition(handed == ["The name is Numbat", "The build is done"], handed.joined(separator: "|"))
+        let sent = try w.send("Hi", in: d, w.task(c, d))
+        precondition(sent.contains("Numbat") && sent.contains("The build is done") && !sent.contains("Let me look") && !sent.contains("Reading"), sent)
     }
 
     private static func quotations(_ w: World) throws {
@@ -511,6 +744,69 @@ enum ReturnTests {
         let file = w.file(b)
         try fm.moveItem(at: file, to: archived.appendingPathComponent(file.lastPathComponent))
         precondition(w.session(b).file.path.contains("archived_sessions"))
+    }
+
+    private static func visibleHistory(_ w: World) throws {
+        let a = try w.begin(.codex, "Draw a cat")
+        let folder = w.session(a).home.directory.appendingPathComponent("generated_images/" + a.uuid.uuidString.lowercased())
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appendingPathComponent("cat.png")
+        let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+        try Data(base64Encoded: png)!.write(to: file)
+        func image(_ path: String) -> [String: Any] {
+            w.event(["type": "item_completed", "item": ["type": "Extension", "kind": "image_gen.generation",
+                                                         "status": "completed", "savedPath": path]])
+        }
+        try w.add([image("/private/tmp/unrelated.png"), image(file.path)], to: w.file(a))
+        try w.say("assistant", "Done", in: a)
+        let b = try w.begin(.claude), task = w.task(a, b)
+        let source = SessionDiscovery.read(w.file(a), in: w.session(a).home, includeTitle: true)!
+        let content = try Return.content(of: source, task: task, homes: w.homes)
+        precondition(content.messages.map(\.role) == ["image", "assistant"])
+        let data = try ClaudeImport.transcript(content, task: task.id, id: b.uuid, date: w.clock)
+        let rows = try data.split(separator: 10).map { try JSONSerialization.jsonObject(with: $0) as! [String: Any] }
+        let call = (rows[1]["message"] as! [String: Any])["content"] as! [[String: Any]]
+        let result = (rows[2]["message"] as! [String: Any])["content"] as! [[String: Any]]
+        precondition(call[0]["name"] as? String == "Read" && result[0]["tool_use_id"] as? String == call[0]["id"] as? String)
+        precondition(rows[2]["toolUseResult"] != nil && rows[2]["parentUuid"] as? String == rows[1]["uuid"] as? String)
+        try w.add(rows, to: w.file(b))
+        try w.add([w.claude("user", "<command-name>/rename</command-name>", in: b.uuid, after: .some(rows[3]["uuid"] as? String))], to: w.file(b))
+        let target = SessionDiscovery.read(w.file(b), in: w.session(b).home, includeTitle: true)!
+        let pending = try w.begin(.claude)
+        let opening = (rows[0]["message"] as! [String: Any])["content"] as! String
+        let placeholder = [["type": "text", "text": "No response requested."]]
+        let synthetic: [String: Any] = ["role": "assistant", "model": "<synthetic>", "stop_reason": "stop_sequence", "content": placeholder]
+        try w.add([w.claude("user", opening, in: pending.uuid),
+                   w.claude("assistant", "", in: pending.uuid, ["message": synthetic]),
+                   w.claude("user", "<command-name>/rename</command-name>", in: pending.uuid)],
+                  to: w.file(pending))
+        let pendingSession = SessionDiscovery.read(w.file(pending), in: w.session(pending).home, includeTitle: true)!
+        try check(SessionDiscovery.handoff(for: pendingSession).messages.isEmpty)
+        try w.say("assistant", "No response requested.", in: pending)
+        try check(w.said(pending) == ["No response requested."])
+        let newer = try w.begin(.claude, "Draw a cat")
+        try w.say("assistant", "Incomplete history", in: newer)
+        let stale = SessionDiscovery.read(w.file(newer), in: w.session(newer).home, includeTitle: true)!
+        let candidates = Return.destinations(.claude, for: source, task: w.task(a, b, newer), in: [stale, target])
+        precondition(candidates.first?.uuid == newer.uuid)
+        for _ in 0..<3 {
+            precondition(Return.matchingSession(for: content, in: candidates)?.uuid == b.uuid)
+        }
+        try w.add([w.event(["type": "item_completed", "item": ["type": "AgentMessage", "phase": "commentary",
+                                                              "content": [["type": "text", "text": "Still working"]]] as [String: Any]])], to: w.file(a))
+        let stable = try Return.content(of: source, task: task, homes: w.homes)
+        precondition(Return.matchingSession(for: stable, in: candidates)?.uuid == b.uuid)
+        let reply = #"<send_user_message_question_reply>[{"questionItemId":"internal","answer":"Go ahead"}]</send_user_message_question_reply>"#
+        precondition(SessionDiscovery.message("user", reply)?.text == "Go ahead")
+        try w.say("user", "Make it blue", in: a)
+        try w.store(w.added(b, task), in: b)
+        precondition(w.added(b, task).isEmpty)
+        let updated = try Return.content(of: source, task: task, homes: w.homes)
+        precondition(Return.matchingSession(for: updated, in: candidates) == nil)
+        precondition(updated.messages.map(\.text) == [file.path, "Done", "Make it blue"])
+        try FileManager.default.removeItem(at: file)
+        let fallback = try ClaudeImport.transcript(content, task: nil, id: UUID())
+        precondition(String(decoding: fallback, as: UTF8.self).contains("Generated image:"))
     }
 
     // A new session starts with all of it, once, even if the first conversation is gone.

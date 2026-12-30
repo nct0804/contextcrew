@@ -381,6 +381,20 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSPopoverDelegate, Observa
         if !popover.isShown { discardPopoverAnchor() }
     }
 
+    // AppKit can grow the popover to the right of its original anchor, beyond the screen.
+    func keepHistoryVisible(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow,
+              window === popover.contentViewController?.view.window,
+              let screen = window.screen else { return }
+        let visible = screen.visibleFrame.insetBy(dx: 8, dy: 8)
+        let frame = window.frame
+        let x = max(visible.minX, min(frame.minX, visible.maxX - frame.width))
+        let y = max(visible.minY, min(frame.minY, visible.maxY - frame.height))
+        if x != frame.minX || y != frame.minY {
+            window.setFrameOrigin(NSPoint(x: x, y: y))
+        }
+    }
+
     private func discardPopoverAnchor() {
         popoverAnchor?.orderOut(nil)
         popoverAnchor = nil

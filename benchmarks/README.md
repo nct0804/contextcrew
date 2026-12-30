@@ -1,12 +1,12 @@
 # Handoff benchmarks
 
-What does it cost to hand a coding conversation from one agent to another, and how much of the conversation survives? This folder holds every measurement taken while building Contextcrew's handoffs between Claude Code and Codex, from 16 to 27 December 2026: token counts, A/B runs, live handoffs, transcript surveys and timings. It also holds the scripts that produced them, so you can rerun them on your own sessions.
+What does it cost to hand a coding conversation from one agent to another, and how much of the conversation survives? This folder holds every measurement taken while building Contextcrew's handoffs between Claude Code and Codex, from 16 to 30 December 2026: token counts, A/B runs, live handoffs, transcript surveys and timings. It also holds the scripts that produced them, so you can rerun them on your own sessions.
 
 The measurements come from one Mac, with real sessions and separately identified synthetic fixtures. Most comparisons are single runs. Read them as direction, not as statistics. See [Limits](#limits).
 
 ## New: going back to the same two conversations
 
-This feature is not in version 0.1.4 yet.
+This feature is new in version 0.1.5.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../docs/charts/return-dark.svg">
@@ -20,6 +20,15 @@ This feature is not in version 0.1.4 yet.
 | How long does a message wait? | [About 20 ms](relay-latency.md), the same in both agents. Longer in very long conversations |
 | Is the app slower? | No. [The list refreshes as fast as before](recheck.md#800-made-up-conversations-14-paired-runs), and the slowest handoff is ready 34% sooner |
 | Does it use fewer tokens? | [Yes, if you go back soon](#does-going-back-use-fewer-tokens): 68–87% fewer tokens that are not in the cache. After an hour, no |
+
+### How does it compare with notes, an issue or a summary?
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../docs/charts/compared-dark.svg">
+  <img src="../docs/charts/compared-light.svg" width="100%" alt="Facts the other agent knew, of 240: Contextcrew now 240, before 137, a notes file 232, an issue 224, a pasted summary 221. Median time per handoff and back: 29, 28, 58, 64 and 42 seconds.">
+</picture>
+
+Half of the facts asked for were only in the output of commands, which the agent now looks up when it needs them. Claude Code asks you before it does. A pasted summary still used fewer tokens that are not in the cache. Over six rounds, all ways knew everything, and Contextcrew took 25 to 40% less time ([E27](EXPERIMENTS.md)). If you stop one agent before it says what it did, the other one can still look that up: 8 of 8 runs ([E28](EXPERIMENTS.md)). The same held in the two desktop apps on a longer task ([E29](EXPERIMENTS.md#e29-one-handoff-in-the-two-desktop-apps-30-dec)).
 
 ### Does going back use fewer tokens?
 
@@ -94,7 +103,7 @@ flowchart LR
 8. **Claude's compaction summaries are worth carrying; Codex's cannot be read.** 39 of 173 Claude transcripts had a plain-text summary of 7,900 to 24,600 characters. Adding it let the receiving agent answer questions about mid-session decisions that the excerpts alone could not (H8 → H9). 62 of 249 Codex rollouts were compacted, but Codex stores the summary encrypted.
 
 9. **A conversation can open ready to use in both directions.** Claude Code stored a trimmed 137 MB Codex conversation in 2.5 seconds without calling a model, and Claude Desktop opened it as earlier turns. It scored 6 of 6 on the same quiz as the prompt, for $0.31 instead of $0.27 (E17).
-10. **The app itself had to get lighter.** Its closed window used 19% of a processor core. The optimized build used 0.03% (E18, [performance.csv](data/performance.csv), [app-cpu-trace.csv](data/app-cpu-trace.csv)). An app in daily use needed [about 0.3%](recheck.md#processor-use-with-the-window-closed) while its closed window kept redrawing the list. That is fixed after 0.1.4 (E24).
+10. **The app itself had to get lighter.** Its closed window used 19% of a processor core. The optimized build used 0.03% (E18, [performance.csv](data/performance.csv), [app-cpu-trace.csv](data/app-cpu-trace.csv)). An app in daily use needed [about 0.3%](recheck.md#processor-use-with-the-window-closed) while its closed window kept redrawing the list. That is fixed in 0.1.5 (E24).
 11. **A Codex conversation continues across accounts.** 7 of 16 real conversations had continued under another account, and 4 returned to an earlier one (E19). These counts are inferred and [change from one run to the next](recheck.md). This is not yet tested with two real Claude accounts.
 
 ## What changed because of the measurements

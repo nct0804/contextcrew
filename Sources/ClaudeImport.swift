@@ -1,17 +1,23 @@
 import Foundation
+import ImageIO
 
 // Claude Desktop opens any session Claude Code has stored. Claude Code can continue a conversation from a file, so
 // Contextcrew gives it the excerpts as earlier turns and has it store them under a new ID. Naming the session is a
 // command Claude Code runs itself, so no model is called and nothing is sent.
 enum ClaudeImport {
+    static let imageToolPrefix = "toolu_contextcrew_"
+
     static func link(_ id: UUID) -> URL {
         URL(string: "claude://resume?session=" + id.uuidString.lowercased())!
     }
 
     // Claude finds earlier turns by following each message to the one before it.
-    static func transcript(_ handoff: HandoffContent, task: UUID?, id: UUID) throws -> Data {
+    static func transcript(_ handoff: HandoffContent, task: UUID?, id: UUID, date: Date = Date()) throws -> Data {
         var previous: Any = NSNull(), data = Data()
-        for var record in CodexImport.records(handoff, task: task, id: id) {
+        let handoff = handoff.fitted, records = CodexImport.records(handoff, task: task, id: id, date: date, forClaude: true)
+        var remaining = handoff.messages.filter { $0.role == "image" }.count
+        func write(_ input: [String: Any]) throws {
+            var record = input
             if let uuid = record["uuid"] {
                 record["parentUuid"] = previous
                 record["isSidechain"] = false
@@ -20,15 +26,67 @@ enum ClaudeImport {
                     message["id"] = "msg_" + UUID().uuidString.lowercased()
                     message["type"] = "message"
                     message["model"] = "<synthetic>"
-                    message["content"] = [["type": "text", "text": message["content"]]]
-                    message["stop_reason"] = "end_turn"
+                    if let text = message["content"] as? String {
+                        message["content"] = [["type": "text", "text": text]]
+                        message["stop_reason"] = "end_turn"
+                    } else {
+                        message["stop_reason"] = "tool_use"
+                    }
                     message["usage"] = ["input_tokens": 0, "output_tokens": 0]
                     record["message"] = message
                 }
             }
             data += try JSONSerialization.data(withJSONObject: record) + Data([10])
         }
+        for var record in records {
+            guard record["type"] as? String == "image",
+                  let path = (record["message"] as? [String: Any])?["content"] as? String else {
+                try write(record)
+                continue
+            }
+            defer { remaining -= 1 }
+            record["type"] = "assistant"
+            guard remaining <= 4, let preview = preview(path) else {
+                record["message"] = ["role": "assistant", "content": "[Generated image: \(path)]"]
+                try write(record)
+                continue
+            }
+            let tool = imageToolPrefix + UUID().uuidString.lowercased()
+            let call: [String: Any] = ["type": "tool_use", "name": "Read", "id": tool, "input": ["file_path": path]]
+            record["message"] = ["role": "assistant", "content": [call]]
+            try write(record)
+
+            let source = ["type": "base64", "media_type": "image/png", "data": preview.data]
+            let image: [String: Any] = ["type": "image", "source": source]
+            let result: [String: Any] = ["type": "tool_result", "tool_use_id": tool, "content": [image]]
+            record["type"] = "user"
+            record["uuid"] = UUID().uuidString.lowercased()
+            record["message"] = ["role": "user", "content": [result]]
+            let file: [String: Any] = ["base64": preview.data, "type": "image/png", "originalSize": preview.size,
+                                       "dimensions": preview.dimensions]
+            record["toolUseResult"] = ["type": "image", "file": file]
+            try write(record)
+        }
         return data
+    }
+
+    private static func preview(_ path: String) -> (data: String, size: Int, dimensions: [String: Int])? {
+        let url = URL(fileURLWithPath: path)
+        let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                                       kCGImageSourceThumbnailMaxPixelSize: 512]
+        let bytes = NSMutableData()
+        guard let info = try? url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey]),
+              info.isRegularFile == true, info.isSymbolicLink == false, let size = info.fileSize,
+              let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = properties[kCGImagePropertyPixelWidth] as? Int,
+              let height = properties[kCGImagePropertyPixelHeight] as? Int,
+              let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary),
+              let output = CGImageDestinationCreateWithData(bytes, "public.png" as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(output, thumbnail, nil)
+        guard CGImageDestinationFinalize(output) else { return nil }
+        return (bytes.base64EncodedString(), size, ["originalWidth": width, "originalHeight": height,
+                                                    "displayWidth": thumbnail.width, "displayHeight": thumbnail.height])
     }
 
     // Returns the session Claude stored for this conversation.

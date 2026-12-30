@@ -15,7 +15,7 @@ import csv, glob, json, os, re, subprocess, sys, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 WORK = os.environ.get("RETURN_TOKENS", "")
-CODEX = "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex"
+CODEX = "/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex"
 CLAUDE = os.path.realpath(os.path.expanduser("~/.local/bin/claude"))
 QUIZ = ("Without running tools or opening files, answer from this conversation only, in 6 numbered short lines; write 'unknown' if you do not "
         "know: 1. Why do we not use numpy? 2. Who asked for the empty-input rule, and what is the exact message? 3. Which test framework do we "
@@ -53,8 +53,7 @@ import Foundation
 
 
 def build():
-    source = open(ROOT + "/build-macos.sh").read().split("swiftc ", 1)[1].split(" -o ", 1)[0]
-    files = [f"{ROOT}/{w}" for w in source.split() if w.endswith(".swift")]
+    files = sorted(glob.glob(os.environ.get("SOURCE", ROOT) + "/Sources/*.swift"))
     os.makedirs(WORK, exist_ok=True)
     open(WORK + "/make.swift", "w").write(TOOL)
     flags = ["swiftc", "-O", "-target", "arm64-apple-macos14.0", "-module-cache-path"]
@@ -89,6 +88,8 @@ def used(agent, before, after):
 
 
 class Chain:
+    allowed = []
+
     def __init__(self, name):
         self.dir = f"{WORK}/{name}"
         self.home, self.repo, self.log = self.dir + "/home", self.dir + "/repo", self.dir + "/log.json"
@@ -124,7 +125,7 @@ class Chain:
         if agent == "claude":
             env["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] = "1"
             command = [CLAUDE, "-p", "--model", "sonnet", "--output-format", "json", "--permission-mode", "acceptEdits", "--strict-mcp-config",
-                       "--setting-sources", "project", "--allowedTools", "Bash(python3:*)"]
+                       "--setting-sources", "project", "--allowedTools", "Bash(python3:*)", *self.allowed]
             command += ["--settings", json.dumps(self.hook("claude"))] if hooked else []
             command += ["--resume", session] if session else []
         else:

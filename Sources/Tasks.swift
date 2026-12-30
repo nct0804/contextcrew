@@ -19,6 +19,25 @@ struct TaskRecord: Codable, Identifiable, Equatable {
     var updated: Date
     // Sessions the user took out. Their transcripts still name the task, so they must not join again.
     var left: [SessionRef]?
+    // Active transcript → stable Desktop window. Absent for older archives.
+    var rewindRoots: [String: UUID]?
+
+    func followingRewinds(in index: ClaudeWorkspace.Index, available: (SessionRef) -> Bool) -> Self {
+        var result = self
+        for (i, ref) in sessions.enumerated() where ref.client == .claude {
+            let root = rewindRoots?[ref.uuid.uuidString] ?? ref.uuid
+            guard let id = index.replacement(root: root, current: ref.uuid, project: project) else { continue }
+            let next = SessionRef(client: .claude, uuid: id)
+            guard !result.sessions.contains(next), left?.contains(next) != true, available(next) else { continue }
+            result.sessions[i] = next
+            result.left = (result.left ?? []) + [ref]
+            var roots = result.rewindRoots ?? [:]
+            roots.removeValue(forKey: ref.uuid.uuidString)
+            roots[id.uuidString] = root
+            result.rewindRoots = roots
+        }
+        return result
+    }
 
     // A handoff that was opened but never sent leaves its source session alone here.
     var isLinked: Bool { sessions.count > 1 }
@@ -142,6 +161,15 @@ struct TaskRecord: Codable, Identifiable, Equatable {
 
     // Associates sessions that started from a handoff with their task.
     func reconcile(with sessions: [LocalSession]) {
+        if file == Self.standardFile, let index = ClaudeWorkspace.Index.active() {
+            load()
+            let occupied = Set(tasks.flatMap(\.sessions))
+            let available = Set(sessions.filter { !$0.ambiguous && $0.home.client == .claude }.map(SessionRef.init))
+            let refreshed = tasks.map { task in
+                task.isLinked ? task.followingRewinds(in: index) { available.contains($0) && !occupied.contains($0) } : task
+            }
+            if refreshed != tasks { tasks = refreshed; save() }
+        }
         var linked = Set(tasks.flatMap(\.sessions))
         let candidates = sessions.filter { $0.handoffTask != nil && !$0.ambiguous && !linked.contains(SessionRef($0)) }
         guard !candidates.isEmpty else { return }
