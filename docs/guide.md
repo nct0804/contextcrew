@@ -26,11 +26,19 @@ Contextcrew works with local sessions only. ChatGPT and Claude Chat conversation
 
 Sessions started without choosing a folder are listed together under **No project**.
 
-Expand a project in **Sessions**, then click **Open in Codex** or **Open in Claude** beside a conversation. Contextcrew reads the local transcript and keeps the source app running. **Open in Codex** brings excerpts of a Claude conversation into Codex Desktop as earlier turns of a new conversation, named after the original with “(from Claude)”, and opens it there: type your next request. If Codex can’t import it, Contextcrew prepares a prompt instead. **Open in Claude** does the same in the other direction: the Codex conversation opens in Claude Desktop as earlier turns, named with “(from Codex)”. If Claude can’t store it, Contextcrew prepares a prompt for you to send. Claude Desktop may ask you to confirm the workspace. Finish or stop any other session still editing the same workspace before you go on. A deleted workspace is marked unavailable in Sessions.
+Expand a project in **Sessions**, then click **Open in Codex** or **Open in Claude** beside a conversation. Contextcrew reads the local transcript and keeps the source app running. **Open in Codex** brings the readable turns of a Claude conversation into Codex Desktop as earlier turns of a new conversation, named after the original with “(from Claude)”, and opens it there: type your next request. If Codex can’t import it, Contextcrew prepares a prompt instead. **Open in Claude** does the same in the other direction: the Codex conversation opens in Claude Desktop as earlier turns, named with “(from Codex)”. If Claude can’t store it, Contextcrew prepares a prompt for you to send. Claude Desktop may ask you to confirm the workspace. Finish or stop any other session still editing the same workspace before you go on. A deleted workspace is marked unavailable in Sessions.
 
 If the agent is in the middle of a turn, **Continue** and **Open in Codex / Claude** wait for that turn to end and then open automatically. The row shows where the session will open, and **Cancel** stops waiting. Quitting Contextcrew also cancels the wait. If Contextcrew can no longer confirm that the turn ended, it opens nothing and tells you. When activity can’t be determined at the start, it continues right away.
 
 Sessions connected by a handoff belong to the same task and show a link icon with how many sessions the task has. Click it to list them below the row in handoff order: number 1 is the original, each following number is the next session, and the highlighted line is the session you clicked. The time shows when each one started, as a date after seven days. A branch icon names the Git worktree a session runs in; sessions in the project’s main folder have none. The prepared prompt, and the first message of an imported conversation, end with a reference line that lets Contextcrew recognize the new session, so keep that line when you edit the prompt.
+
+### Review a linked conversation
+
+Right-click a linked session and choose **View shared history** to see both agents’ readable turns and local Codex images in Contextcrew. Use **First** and **Latest** to jump through the conversation. Click **Refresh sessions** to read the transcripts again.
+
+Choose **Open in Codex with full history** or **Open in Claude with full history** to see the combined turns in the destination app. Contextcrew checks eligible linked conversations from newest to oldest and reuses the first with matching turns. It ignores transient Codex progress messages. Otherwise it imports a new linked conversation. Earlier sessions remain available. Conversations go over whole up to about 200,000 characters. From longer ones, the latest messages stay whole and earlier ones become excerpts. Half of the conversations we looked at are longer than 35,000 characters, so a new conversation can start with several thousand tokens more than in version 0.1.4.
+
+Claude imports include previews of up to four recent Codex-generated PNGs at up to 512 pixels on the longest side. Older or missing images appear as paths. Codex imports use paths. User attachments get a note. Unreadable sessions, intermediate progress updates and tool output can be absent.
 
 ### Keep using the same two conversations
 
@@ -38,9 +46,22 @@ When you hand off to an agent that already has a conversation in the task, Conte
 
 After that, switch windows and type. The plugin runs on your Mac when you send a message. In a linked conversation it adds what you and the other agent said there since, without tool output, at most about 9,000 characters, and the agent shows a short notice. This text goes to that agent’s provider with your message. In all other conversations it adds nothing. It works while Contextcrew is closed.
 
+- **When more was said than fits, or the other agent ran commands or changed files**, the added text includes a command that prints the messages in full, lists what was run and changed, and shows the output on request. The agent runs it when it needs something. It reads only linked conversations on your Mac. What it prints goes to that agent’s provider, and the output of a command can contain things nobody wrote in the conversation, such as keys.
+- **Claude Code asks before it runs that command**, unless your settings already allow it. If you decline, the agent knows only what was said. To allow it for good, add this rule yourself to `permissions.allow` in `~/.claude/settings.json`, with your user name. It allows only this command, but then what other linked conversations’ commands printed can reach the agent’s provider without a question. Contextcrew never changes these settings.
+
+  ```
+  Bash('/Users/YOU/Library/Application Support/Contextcrew/hook' read *)
+  ```
+- **When you stop an agent before it says what it did**, the other one is told once that something happened there, and can look it up. What the stopped command itself had printed is often lost, because the agents do not store it.
+- **When you go back to an earlier message** in Claude, the other agent is told that what came after it is withdrawn. It cannot forget what it already read, and changed files stay changed.
+- **When an agent compacts its conversation**, the next message brings the linked history along again, within the same limit.
+- **When the other agent is still working**, the added text says so. Its final reply follows with your next message.
+- **When one agent messages another by itself**, without you typing, nothing is added. That path does not run the plugin.
+- **A side chat or fork in Claude** shares only what was said in it, not the conversation it was started from.
+
 - **Open in Codex** and **Open in Claude** go back to the existing conversation. The list of linked sessions shows how many new messages go with your next one. Right-click a conversation for **Start a new session** and **Unlink this session**. An unlinked conversation stays, but no longer shares anything with the others.
 - Going back soon saves tokens, because the agent still has the conversation in its cache. After an hour that saving is gone, and in Claude Code a new session then uses fewer ([measurements](../benchmarks/README.md#does-going-back-use-fewer-tokens)).
-- Pictures and files are not passed on, only a note that there was one.
+- The plugin sends text only, including paths for generated images and notes for attachments.
 - Turn it on or off under **Settings → Memory and privacy → Keep linked conversations up to date**. Turning it off removes the plugin and keeps your conversations. Turn it off before you go back to version 0.1.4 or earlier.
 
 An account switch that needs to restart Codex or Claude asks first. Cancel if you need to finish or stop active work in that app.

@@ -14,6 +14,7 @@ struct SessionsView: View, Equatable {
     // Owned by the popover, so a continuation that fails after this view closes is still reported.
     @Binding var error: String
     @Binding var returning: ReturnRequest?
+    @Binding var historySession: LocalSession?
     var refresh = 0
     // A closed popover keeps its views, so they need to be told.
     let isVisible: Bool
@@ -84,6 +85,10 @@ struct SessionsView: View, Equatable {
         VStack(alignment: .leading, spacing: 12) {
             if !discover {
                 placeholder("Session discovery is off", detail: "You can turn it on in Settings.", symbol: "eye.slash")
+            } else if let session = historySession, let task = tasks.task(for: session) {
+                SharedHistory(task: task, session: session, homes: SessionHome.local(profiles: profiles), refresh: refresh) {
+                    historySession = nil
+                }
             } else {
                 toolbar
                 if let result {
@@ -313,12 +318,15 @@ struct SessionsView: View, Equatable {
         .accessibilityLabel(title)
     }
 
-    // Only here, because both leave more conversations of the same name behind.
     @ViewBuilder private func menu(_ session: LocalSession) -> some View {
         if links(session).count > 1 {
             let destination = session.home.client.other
+            Button("View shared history") { historySession = session }
+            Button("Open in \(destination.title) with full history") {
+                continueSession(session, destination: destination, mode: .history)
+            }.disabled(isOpening)
             if canGoBack(session, to: destination) {
-                Button("Start a new session in \(destination.title)") { continueSession(session, destination: destination, new: true) }
+                Button("Start a new session in \(destination.title)") { continueSession(session, destination: destination, mode: .fresh) }
                     .disabled(isOpening)
             }
             Button("Unlink this session…") {
@@ -488,9 +496,9 @@ struct SessionsView: View, Equatable {
     // A session waiting for its turn to end must not block the others.
     private var isOpening: Bool { opening.keys.contains { queue.pending[$0] == nil } }
 
-    private func continueSession(_ session: LocalSession, destination: Client? = nil, new: Bool = false) {
+    private func continueSession(_ session: LocalSession, destination: Client? = nil, mode: Return.Mode = .resume) {
         guard !isOpening, opening[session.id] == nil, returning == nil else { return }
-        if let destination, let question = question(session, to: destination) {
+        if mode == .resume, let destination, let question = question(session, to: destination) {
             withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) { returning = question }
             return
         }
@@ -501,7 +509,7 @@ struct SessionsView: View, Equatable {
             do {
                 try await queue.request(session, destination: destination) {
                     if let destination {
-                        try await Return.go(from: session, to: destination, new: new, tasks: tasks, sessions: result?.sessions ?? [],
+                        try await Return.go(from: session, to: destination, mode: mode, tasks: tasks, sessions: result?.sessions ?? [],
                                             homes: SessionHome.local(profiles: profiles), plugins: plugins, rescan: rescan,
                                             openClaudeSession: openClaudeSession)
                         // Until the list has the new session, it offers the same handoff once more.
@@ -662,5 +670,114 @@ private struct ChainRow: View {
         .background(.primary.opacity(link.isSelected ? 0.1 : 0), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(link.isSelected ? .isSelected : [])
+    }
+}
+
+private struct SharedHistory: View {
+    let task: TaskRecord
+    let session: LocalSession
+    let homes: [SessionHome]
+    let refresh: Int
+    let close: () -> Void
+    @State private var messages: [Return.Message] = []
+    @State private var problem: String?
+    @State private var loading = true
+
+    var body: some View {
+        ScrollViewReader { reader in
+            HStack(spacing: 12) {
+                Button("Back", systemImage: "chevron.left", action: close)
+                Text("Shared history").font(.headline)
+                Spacer()
+                if loading { ProgressView().controlSize(.small) }
+                Button("First", systemImage: "arrow.up.to.line") { reader.scrollTo("first", anchor: .top) }
+                Button("Latest", systemImage: "arrow.down.to.line") { reader.scrollTo("latest", anchor: .bottom) }
+            }
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 12) {
+                    Color.clear.frame(height: 1).id("first")
+                    if let problem { Text(problem).foregroundStyle(.secondary) }
+                    ForEach(messages.indices, id: \.self) { index in
+                        HistoryTurn(message: messages[index])
+                    }
+                    Color.clear.frame(height: 1).id("latest")
+                }.padding(.horizontal, 4)
+            }
+            .frame(height: 480)
+        }
+        .task(id: refresh) {
+            loading = true
+            let read = Task.detached(priority: .userInitiated) { [task, homes, session] in
+                try Return.history(task, homes: homes, required: SessionRef(session))
+            }
+            let result = await read.result
+            guard !Task.isCancelled else { return }
+            loading = false
+            switch result {
+            case .success(let turns):
+                messages = turns
+                problem = turns.isEmpty ? "No readable messages." : nil
+            case .failure(let error):
+                problem = error.localizedDescription
+            }
+        }
+    }
+}
+
+private struct HistoryTurn: View {
+    let message: Return.Message
+
+    var body: some View {
+        let user = message.role == "user"
+        let agent = message.source.client.title
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(user ? "You · " + agent : agent).font(.callout.bold())
+                    .foregroundStyle(user ? Color.accentColor : Color.primary)
+                Spacer()
+                Text(Date(timeIntervalSince1970: Double(message.time) / 1000), format: .dateTime.day().month().hour().minute())
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            if message.role == "image", let image = NSImage(contentsOfFile: message.text) {
+                Image(nsImage: image).resizable().scaledToFit().frame(maxHeight: 280)
+                    .clipShape(RoundedRectangle(cornerRadius: 10)).accessibilityLabel("Generated image")
+            } else {
+                Text(Self.formatted(message.text)).textSelection(.enabled).lineSpacing(3)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+        .background(user ? Color.accentColor.opacity(0.10) : Color.primary.opacity(0.045),
+                    in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    // Render locally. Preserve line breaks and literal code without loading linked resources.
+    static func formatted(_ text: String) -> AttributedString {
+        var result = AttributedString()
+        var code = false
+        for line in text.components(separatedBy: .newlines) {
+            if line.hasPrefix("```") { code.toggle(); continue }
+            var body = line
+            if !code, line.hasPrefix("|"), line.hasSuffix("|") {
+                if line.allSatisfy({ "| :-".contains($0) }) { continue }
+                body = line.dropFirst().dropLast().split(separator: "|").map {
+                    $0.trimmingCharacters(in: .whitespaces)
+                }.joined(separator: "   ·   ")
+            }
+            let heading = !code && body.hasPrefix("#") && body.drop(while: { $0 == "#" }).first == " "
+            if heading { body = String(body.drop(while: { $0 == "#" }).dropFirst()) }
+            if !code, body.hasPrefix("- ") { body = "• " + body.dropFirst(2) }
+            var part = AttributedString(body)
+            if code {
+                part.font = .system(.body, design: .monospaced)
+            } else {
+                part = (try? AttributedString(markdown: body, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? part
+                part.link = nil
+                if heading { part.font = .headline }
+            }
+            if !result.characters.isEmpty { result += AttributedString("\n") }
+            result += part
+        }
+        return result
     }
 }

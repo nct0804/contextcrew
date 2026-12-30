@@ -1,0 +1,73 @@
+kind,case,build,run,result,detail
+scenario,pingpong_30,main,,PASS,lost 0 replayed 0
+scenario,pingpong_30,all fixes,,PASS,lost 0 replayed 0
+scenario,pingpong_30,reduced,,PASS,lost 0 replayed 0
+scenario,idle_silent,main,,PASS,0 chars
+scenario,idle_silent,all fixes,,PASS,0 chars
+scenario,idle_silent,reduced,,PASS,0 chars
+scenario,undelivered_retried,main,,PASS,
+scenario,undelivered_retried,all fixes,,PASS,
+scenario,undelivered_retried,reduced,,PASS,
+scenario,rewind_in_source,main,,FAIL,no withdrawal notice
+scenario,rewind_in_source,all fixes,,PASS,withdrawal stated
+scenario,rewind_in_source,reduced,,PASS,withdrawal stated
+scenario,compaction,main,,FAIL,
+scenario,compaction,all fixes,,PASS,
+scenario,compaction,reduced,,PASS,
+scenario,compaction_long,main,,PASS,0 chars added again after one compaction
+scenario,compaction_long,all fixes,,PASS,8508 chars added again after one compaction
+scenario,compaction_long,reduced,,PASS,8090 chars added again after one compaction
+scenario,source_running,main,,PASS,"first 537 chars, then empty-handed notices 0/5 (0 chars)"
+scenario,source_running,all fixes,,PASS,"first 369 chars, then empty-handed notices 5/5 (700 chars)"
+scenario,source_running,reduced,,PASS,"first 537 chars, then empty-handed notices 0/5 (0 chars)"
+scenario,spoofed_reference,main,,PASS,
+scenario,spoofed_reference,all fixes,,PASS,
+scenario,spoofed_reference,reduced,,PASS,
+scenario,vietnamese,main,,PASS,
+scenario,vietnamese,all fixes,,PASS,
+scenario,vietnamese,reduced,,PASS,
+scenario,forty_requirements,main,,FAIL,"25/40 direct, rest LOST, 8657 chars"
+scenario,forty_requirements,all fixes,,FAIL,"25/40 direct, rest LOST, 8501 chars"
+scenario,forty_requirements,reduced,,PASS,"24/40 direct, rest by lookup, 8668 chars"
+scenario,long_counter_log,main,,FAIL,"5985 chars, LOST"
+scenario,long_counter_log,all fixes,,PASS,"609 chars, direct"
+scenario,long_counter_log,reduced,,PASS,"6308 chars, by lookup"
+scenario,long_timestamp_log,main,,FAIL,"5985 chars, LOST"
+scenario,long_timestamp_log,all fixes,,FAIL,"5829 chars, LOST"
+scenario,long_timestamp_log,reduced,,PASS,"6308 chars, by lookup"
+scenario,long_pytest_log,main,,FAIL,"5985 chars, LOST"
+scenario,long_pytest_log,all fixes,,FAIL,"5829 chars, LOST"
+scenario,long_pytest_log,reduced,,PASS,"6308 chars, by lookup"
+scenario,long_prose,main,,FAIL,"5985 chars, LOST"
+scenario,long_prose,all fixes,,FAIL,"5829 chars, LOST"
+scenario,long_prose,reduced,,PASS,"6308 chars, by lookup"
+scenario,long_prose_labelled,main,,FAIL,"5985 chars, LOST"
+scenario,long_prose_labelled,all fixes,,PASS,"4128 chars, direct"
+scenario,long_prose_labelled,reduced,,PASS,"6308 chars, by lookup"
+scenario,long_timestamp_labelled,main,,FAIL,"5985 chars, LOST"
+scenario,long_timestamp_labelled,all fixes,,PASS,"4129 chars, direct"
+scenario,long_timestamp_labelled,reduced,,PASS,"6308 chars, by lookup"
+single question,log claude,all fixes,1,FAIL,
+single question,log claude,all fixes,2,FAIL,
+single question,log claude,reduced,1,PASS,
+single question,log claude,reduced,2,PASS,
+single question,log codex,all fixes,1,FAIL,
+single question,log codex,all fixes,2,FAIL,
+single question,log codex,reduced,1,PASS,
+single question,log codex,reduced,2,PASS,
+single question,many claude,all fixes,1,FAIL,
+single question,many claude,all fixes,2,FAIL,
+single question,many claude,reduced,1,PASS,
+single question,many claude,reduced,2,PASS,
+single question,many codex,all fixes,1,PASS,
+single question,many codex,all fixes,2,FAIL,
+single question,many codex,reduced,1,PASS,
+single question,many codex,reduced,2,PASS,
+"catch-up, told not to search files",eight turns away,all fixes,1,FAIL,"6/8 known, 2946 uncached tokens, 7.0 s"
+"catch-up, told not to search files",eight turns away,reduced,1,FAIL,"2/8 known, 2969 uncached tokens, 6.9 s"
+"catch-up, told not to search files",eight turns away,all fixes,2,FAIL,"3/8 known, 2783 uncached tokens, 7.5 s"
+"catch-up, told not to search files",eight turns away,reduced,2,FAIL,"3/8 known, 3063 uncached tokens, 7.2 s"
+catch-up,eight turns away,all fixes,1,FAIL,"3/8 known, 2792 uncached tokens, 7.4 s"
+catch-up,eight turns away,reduced,1,PASS,"8/8 known, 4125 uncached tokens, 9.3 s"
+catch-up,eight turns away,all fixes,2,FAIL,"7/8 known, 2853 uncached tokens, 6.0 s"
+catch-up,eight turns away,reduced,2,PASS,"8/8 known, 7821 uncached tokens, 9.3 s"

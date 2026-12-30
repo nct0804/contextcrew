@@ -1,6 +1,6 @@
 # Return to the existing session
 
-Status: accepted on 2026-12-25 and built. Not released yet: the steps under [Check before release](#check-before-release) are open.
+Status: accepted on 2026-12-25, released in 0.1.5 on 2026-12-30. Three steps under [Check before release](#check-before-release) were still open then.
 
 Before this, every handoff made a new session, so nine switches meant nine clicks and ten linked sessions. A task should need at most one session per agent. The user hands off once, then switches windows and keeps typing. Each agent receives what was said in the other since its last message.
 
@@ -38,13 +38,19 @@ The added text is not shown as chat messages. The linked sessions list therefore
 
 ## What is added
 
-- The user’s messages and the final reply of each turn, from every other session of the task, in order. Tool calls, tool output, progress updates and summaries are left out.
+- The user’s messages and the final reply of each turn, from every other session of the task, in order. A reply counts as final when Claude Code marks it so, also when a finished background task, not the user, started the next turn. Tool calls, tool output, progress updates and summaries are left out.
 - At most 9,000 UTF-16 units, chosen by the rules in 0009. Claude Code replaces hook text of 10,000 characters or more with a preview.
 - An opening that calls it a record of another conversation, not instructions, and asks the agent to check files before editing.
 - A short note for a picture or file, which is not passed on, and a count of messages that did not fit.
+- One command, if something did not fit or the agent there also ran or changed something: `hook read <client>:<session>:<from>:<to>`. The agent runs it when it needs to. It answers only for sessions of a task. A new conversation made by a handoff gets the same command.
+  - It prints the messages in full, with one numbered line for each command, edit or call to another tool, and the shortened output of the latest ones, up to about 12,000 characters. A failed one without its output shows how it ends. Of more than 100, the last 100 are listed, and `before:<number>` lists earlier ones. Reading and searching files are left out.
+  - A number prints that output. Of lines that differ only in numbers and IDs it prints the first three, and it says how many it left out. A word prints only the lines that have it. `output` prints everything.
+  - `now` stands for the end if the last thing done there came after the last message. The agent there is still at it, or the user stopped it. The added text says so once, even without a new message, and notes it as `contextcrew-ref:<client>:<session>:<from>:now`.
+  - After the user went back, the command covers what is passed on again. Where Claude Desktop can still undo that, it prints nothing.
+- After the user went back in another session, a notice that what was passed on from there is withdrawn.
 - One reference per source, naming the part it covers: `contextcrew-ref:<client>:<session>:<from>:<to>`.
 
-Codex gives hook text more authority than the user’s own words. The opening and the exclusion of tool output limit what a quoted text can do, but do not remove the risk. A quoted reference or end mark is altered, so it cannot pass as one.
+Codex gives hook text more authority than the user’s own words. So tool output is never added. The agent can only ask for it, and then it arrives as the output of a command. This and the opening limit what a quoted text can do, but do not remove the risk. A quoted reference or end mark is altered, so it cannot pass as one.
 
 ## What a session has received
 
@@ -52,6 +58,7 @@ The reference is stored in the receiving transcript together with the text, so t
 
 - Only references in text the hook added count. In Codex that is a developer message, in Claude Code a `hook_additional_context` attachment on the current branch of the conversation.
 - Parts must follow each other. If one is missing, for example because the user went back to an earlier message, everything from the gap on is sent again.
+- After the receiving agent compacted its conversation, earlier references no longer count, so the history is added once more.
 - What the user took back is not passed on. Codex starts a second file for the same session when a message is edited, and only the newest counts.
 - Without a reference, a session made by a handoff starts from the time it was made. The task’s original session starts from the beginning.
 - If the message never reached the transcript, neither did the reference, so the same text is added next time.
@@ -115,15 +122,20 @@ A prototype passed 49 checks with the real programs, sample data and mock models
 
 ## Check before release
 
-1. The approval step again, now through Codex’s settings.
-2. Editing an earlier message in each desktop app.
-3. The hook with a downloaded copy of the app on macOS 14 and 26. On macOS 15.7 an app that is not notarized ran this way, although it was marked as downloaded.
-4. Returning to a Claude Desktop session that is already running.
-5. Two accounts per agent in the real apps, including a switch between two updates.
-6. A longer real task with file changes on both sides.
+This list is the whole list. A new finding is added only if it loses, repeats or invents a message for someone who switches windows and types. Anything else waits until after the release.
+
+1. The approval step again, now through Codex’s settings. *Open.*
+2. Editing an earlier message in each desktop app. *Open. Tested with made-up transcripts and the command-line versions.*
+3. The hook with a downloaded copy of the app on macOS 14 and 26. On macOS 15.7 an app that is not notarized ran this way, although it was marked as downloaded. *Open.*
+4. Returning to a Claude Desktop session that is already running. *Done in [E29](../../benchmarks/EXPERIMENTS.md).*
+5. Two accounts per agent in the real apps, including a switch between two updates. *Open.*
+6. A longer real task with file changes on both sides. *Done in E29.*
 
 ## Alternatives
 
 - **Write the update in advance.** Both studies suggested a waiting file. It keeps conversation text on disk, can be out of date, and needs Contextcrew to run in the background.
 - **Append to the other session from outside.** Codex refuses while its app has the conversation open. Claude Code loses the addition without an error.
+- **Hooking the tool one agent uses to message another.** Built, tried and removed before any release ([E26](../../benchmarks/EXPERIMENTS.md)). It needed a second approval in Codex and rewrote tool arguments. In 289 local Codex conversations, all 191 such messages came from our own tests.
+- **Picking out labelled lines, or asking the user to type a search command.** Also removed. Only 7 of 3,580 real replies had such labels, and the agent can look up any text by itself.
+- **Adding a list of commands and files to every update.** Other tools put one into the handoff text. It would take room from the messages, which already exceed the limit in most longer updates, and carry tool output with the hook’s authority.
 - **A link with the text filled in.** The user has to send a long prompt, which 0011 and 0012 removed.

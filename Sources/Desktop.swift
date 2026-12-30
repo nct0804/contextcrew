@@ -223,6 +223,54 @@ struct ClaudeWorkspace {
             }
         }
 
+        // A Desktop rewind can keep the window ID and switch the backing transcript.
+        // Only follow an explicit chain in this account. Ordinary forks stay separate.
+        private struct RewindState: Decodable {
+            struct Edge: Decodable { let parent, child: UUID; let cwd: String }
+            struct Pending: Decodable { let cliSessionId, forkPoint: UUID }
+            let sessionId, cwd, originCwd: String
+            let cliSessionId: UUID
+            let isArchived: Bool
+            let recordKind: String?
+            let rewindEdges: [Edge]?
+            let pendingRewind: Pending?
+        }
+
+        private func rewindState(root: UUID, project: String) -> RewindState? {
+            guard let directory = try? folder(create: false) else { return nil }
+            let name = "local_" + root.uuidString.lowercased()
+            let file = directory.appendingPathComponent(name + ".json")
+            guard let data = Transcript.read(file, count: 4_194_304),
+                  let record = try? JSONDecoder().decode(RewindState.self, from: data),
+                  record.sessionId == name, !record.isArchived, record.recordKind == "ccd",
+                  record.cwd == project || record.originCwd == project else { return nil }
+            return record
+        }
+
+        func pendingRewind(root: UUID, current: UUID, project: String) -> Bool {
+            guard let record = rewindState(root: root, project: project) else { return false }
+            return record.cliSessionId == current && record.pendingRewind?.cliSessionId == current
+        }
+
+        func replacement(root: UUID, current: UUID, project: String) -> UUID? {
+            guard let record = rewindState(root: root, project: project),
+                  record.cliSessionId != current else { return nil }
+            var cursor = record.cliSessionId, visited = Set<UUID>()
+            while cursor != current {
+                guard visited.insert(cursor).inserted,
+                      let edge = record.rewindEdges?.last(where: { $0.child == cursor }),
+                      edge.cwd == record.cwd else { return nil }
+                cursor = edge.parent
+            }
+            return record.cliSessionId
+        }
+
+        static func active() -> Self? {
+            let folder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Claude")
+            guard let scope = Usage.claude(at: folder).scope else { return nil }
+            return Self(desktop: folder, scope: scope)
+        }
+
         func containsOpenSession(localID: String, cliID: UUID, workspace: URL) -> Bool {
             guard ClaudeNavigation.isLocalSessionID(localID),
                   let directory = try? folder(create: false),

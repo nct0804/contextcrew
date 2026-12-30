@@ -195,6 +195,80 @@ Every experiment behind [the benchmark data](README.md), in the order it ran. Da
 **Limits:** one small task on one Mac. New conversations are cheap here: nothing personal was loaded, and 9,588 tokens of Claude’s own start still came from the cache after the pause. With personal settings, E16 measured 65,000–88,000 tokens written for each new Claude conversation. Between a few seconds and 65 minutes, only E16 has data: both caches were still warm after 6 minutes. Tokens are not prices.
 **Decision:** going back stays what **Open in** does once the feature is on. After a long break, **Start a new session** uses fewer tokens in Claude Code, and the guide now says so.
 
+## E26. What the relay needs, and what it does not (30 Dec)
+
+**Question:** a long series of fixes had added about 1,600 lines. Which of them help someone who switches windows and types?
+**Setup:** 16 [scenarios](scripts/return_flows.py) against three builds: main, the build with all fixes, and a reduced one. [Hook timings](scripts/relay_latency.py) with 100 MB transcripts. Real models: [16 single questions](scripts/return_lookup.py) on made-up conversations (Claude Sonnet 5.6 and gpt-6.3-astra), and [a catch-up after eight real turns](scripts/return_catchup.py) between two linked Claude Code sessions, through the real hook. We also counted what 3,580 real replies and 191 messages between Codex conversations look like. [Data](data/return-check.csv).
+
+| | main | all fixes | reduced |
+| --- | ---: | ---: | ---: |
+| Scenarios passed | 7 of 16 | 12 of 16 | 16 of 16 |
+| Single questions about text that did not fit | not run | 1 of 8 | 8 of 8 |
+| Values known after eight turns away, two runs | not run | 3 and 7 of 8 | 8 and 8 of 8 |
+
+**Kept:** going back in the other conversation, compaction, whole conversations with images, and the end of an import. Main fails the first two scenarios.
+**Removed:** hooking messages that Codex conversations send each other, batching them, reading another plugin’s records, an index of file positions, labelled lines and typed search commands. All 191 messages between conversations came from our own tests. The first `UNKNOWN` that started this work came from sending test messages that way, because our test tool could not type in Codex.
+**Added:** a command the agent runs to read what did not fit. After eight turns, 92% (Claude) and 97% (Codex) of real updates are longer than the limit, so this matters more than anything removed.
+**What did not hold up:** a claimed 22% lower latency (4 pairs, p = 0.09) and 31% fewer uncached tokens (only without some rounds; p = 0.92 with all). The faster reading of 100 MB files applied to an order of fields that none of 34,426 real records has.
+**Limits:** scenarios passed by “reduced” include those where the text is only one command away. In a first catch-up run the question also said not to search other files. Both runs then refused to use the command and said so (3 and 2 of 8). The Codex workspace ran out of credits before the catch-up, so Claude → Codex over several real turns has not been run. Two runs per case, one Mac, command-line versions of both agents. The questions about text that did not fit ran with all commands allowed. In normal use, Claude Code asks the user before it runs the lookup.
+
+## E27. Contextcrew against the common handoffs (30 Dec)
+
+**Question:** does the other agent know as much as after a notes file, a GitHub issue or a written summary, and what does each cost?
+**Setup:** one agent works for five turns. Seven facts are said, five are only in the output of commands that can run once, and the agent answers those with “done”. The other agent has to write down all 12, works for a turn, and the first agent then has to know four new facts. Claude → Claude, Claude → Codex and Codex → Claude, five runs each, with Claude Sonnet and gpt-6.3-astra at medium. The issue is a local stand-in. “Before” passes on only what was said, “now” also lets the agent look up what was run. [Script](scripts/handoff_compare.py), [data](data/handoff-compare.csv).
+
+| Median of 15 runs | Facts right, all runs | Complete runs | Tokens not from the cache | From the cache | Written by the model | Seconds |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| **Contextcrew now** | **240 of 240** | **15** | 9,207 | 138,050 | 1,313 | 29 |
+| Contextcrew before | 137 | 0 | 10,195 | 154,769 | 1,422 | 28 |
+| Notes file | 232 | 9 | 11,957 | 271,093 | 3,631 | 58 |
+| Issue | 224 | 8 | 14,594 | 402,101 | 4,517 | 64 |
+| Summary, pasted | 221 | 6 | 8,532 | 146,833 | 2,678 | 42 |
+
+**What it means:** more facts than notes (p = 0.019), an issue (p = 0.002) and a summary (p = 0.0007, permutation tests within each direction). It took less time and less model output than each of them in all three directions (p < 0.05).
+**Where it is not better:** a summary needs fewer tokens that are not in the cache, because of Claude → Codex: 17,528 against 8,081. In the other two directions it needed fewer or about as many. Codex puts the turns of an imported conversation before its own instructions and tools. So the first request shares no beginning with any other and finds nothing in the cache, while the fresh ones shared 9,344 tokens with the many others the test opened. Contextcrew cannot change that order. In 27 real new Codex Desktop conversations, 21 found nothing either.
+**Six rounds** between Claude and Codex, three runs each, 46 facts, some replaced later: all three ways (Contextcrew, notes, summary) got everything right. Median 119, 197 and 159 seconds; 541,981, 1,055,782 and 625,506 tokens from the cache; 49,349, 47,944 and 40,924 not from it. Three runs are too few for a test. “Before” got 36 of 46 in its one run. [Script](scripts/handoff_rounds.py), [data](data/handoff-rounds.csv).
+**Faults this found, all fixed:** Codex often stores a command only as a call, and sometimes prints the important part later from its own store. Claude stores commands that run side by side next to the conversation’s line. The lookup missed all three. It now agrees with a separately written parser on 300 real transcripts (9,398 commands). The first lookup used to bring only a list, which took 5 to 7 calls and 238,000 cached tokens (Claude → Claude), and now takes 2 or 3.
+**Limits:** agents that report results in their replies make every way look better than here. The lookup was allowed in advance. Claude Code otherwise asks the user, and without it the agent knows as much as “before”. The Contextcrew runs were repeated each time the code changed, and the table has the last ones. All 45 short runs of these three builds were complete. The first long run was not and showed one of the faults above. The 6 after it were. The other ways ran once, earlier the same day. The scoring was corrected twice, for all ways alike: for output an agent had sent to a file, and for `test_shop.py::test_x` as the name of a test. One Mac, command-line versions, small tasks.
+
+## E28. The user stops one agent and goes on in the other (30 Dec)
+
+**Question:** does the other agent learn what was done when nothing was said about it?
+**Why:** a review by Codex found that the lookup ended at the last message. Whatever an agent ran after that, before the user stopped it, was out of reach.
+**Setup:** the second agent runs a command that works only once, then one that waits, and is stopped there without having said anything. The first agent is asked what came out. Four runs in each direction, with the build before the review and the one after. [Script](scripts/handoff_stopped.py), [data](data/handoff-stopped.csv).
+
+| | Before | After |
+| --- | ---: | ---: |
+| Runs with both facts right | 5 of 8 | **8 of 8** |
+| Tokens not from the cache, median | 2,894 | 1,714 |
+| Tokens from the cache, median | 103,845 | 46,333 |
+| Seconds, median | 27.6 | 11.8 |
+
+**What it means:** now one lookup is enough. Before, the agent got an empty range and had to guess a longer one, which worked in 5 runs. Eight runs are too few to prove the difference in facts (p = 0.2).
+**Also fixed after the review:** the lookup after going back to an earlier message covered the wrong part. A command that was stopped or refused counted as successful. A line such as ERROR4 could be left out as similar to OK3. One final message of more than 160,000 characters shrank to about 5,500. Steps before the last 100 can now be listed. Three rounds of review gave 24 findings. 20 were fixed, one of them only in part: a long Claude transcript is still read twice for a lookup. Four stayed: calls that overlap in Codex (0 of 4,874 real ones do), a result that arrives after the range (it is still true), a replaced Claude conversation whose file is missing for a moment, and one task asking for a session of another (it would need an ID that cannot be guessed, and the agent can read those files anyway).
+
+## E29. One handoff in the two desktop apps (30 Dec)
+
+**Question:** does it also hold in Claude Desktop and Codex Desktop, with a longer task and with both agents stopped halfway?
+**Setup:** a copy of this app with three planted bugs, and commands that work only once and print a random receipt. One handoff from Claude to Codex, then seven window changes. Both agents fix bugs, decisions change on the way (two new code names, a new deadline), and each agent is stopped once in a command that takes ten minutes. After each change the agent there is asked for facts from the other side. [Data](data/desktop-rounds.csv).
+
+| Step | Facts right |
+| --- | ---: |
+| 1. Handoff to Codex, which fixes the second bug | 8 of 8 |
+| 2. Back in Claude | 4 of 4 |
+| 3. Codex | **1 of 2** |
+| *The fault is fixed and the new build installed* | |
+| 4. Claude, fixes the third bug and leaves the tests running | 1 of 1 |
+| 5. Codex, after a background task started Claude’s last turn | 3 of 3 |
+| 6. Claude, while Codex is still working | 4 of 4 |
+| 7. Codex, after both were stopped | 3 of 3 |
+| 8. Claude, everything since the start | 12 of 12 |
+
+**The fault:** Codex named the old code name. Claude had given the new one in a reply, and the message after it was not typed by the user. Contextcrew then took that reply for a progress update and left it out. The same happens when a background task finishes and Claude goes on by itself. In 242 real Claude Code sessions on this Mac, 461 of 1,586 final replies were lost that way. Now it is one, written while the count ran. Claude Code marks the reply that ends a turn, and Contextcrew now goes by that mark. Codex marks its progress updates itself and was not affected.
+**Stopped commands:** both agents knew which command had run and that it was stopped, and said that they did not know its receipt. That is right: neither app had stored what the command printed before it was stopped.
+**Not faster or slower:** a message waits as long as before in a very long conversation (731 and 157 ms, before 730 and 157).
+**Limits:** one run. The handoff was started through the app’s own function instead of a click, because the test could not control Contextcrew’s window. Claude’s messages came from another Claude session, not from the keyboard, so Contextcrew does not pass them on, only the replies. In step 2 the test had first told Claude not to look at other sessions, so two of the four facts came only after that was taken back. The lookup ran without a question because Claude was in auto mode. One account per agent.
+
 ## Open questions
 
 - Switch between two real Claude accounts and check that a Claude Code conversation resumes in both.

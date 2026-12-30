@@ -64,7 +64,7 @@ enum ReturnViewTests {
     @MainActor private static func restsWhileClosed(at root: URL) {
         func list(_ isVisible: Bool, refresh: Int = 0) -> SessionsView {
             SessionsView(profiles: [], claudeAccounts: [], queue: ContinuationQueue(), tasks: TaskStore(file: root.appendingPathComponent("none.json")),
-                         plugins: AgentPlugins(), error: .constant(""), returning: .constant(nil), refresh: refresh, isVisible: isVisible) { _ in false }
+                         plugins: AgentPlugins(), error: .constant(""), returning: .constant(nil), historySession: .constant(nil), refresh: refresh, isVisible: isVisible) { _ in false }
         }
         precondition(list(false) == list(false, refresh: 1), "Closed, nothing is drawn.")
         precondition(list(false) != list(true) && list(true) != list(false) && list(true) != list(true), "Open, or opening, everything is.")
