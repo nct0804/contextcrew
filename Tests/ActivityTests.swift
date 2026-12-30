@@ -23,6 +23,7 @@ enum ActivityTests {
     @MainActor static func run(at root: URL) throws {
         try? FileManager.default.removeItem(at: root)
         try detection(at: root)
+        try liveUpdates(at: root)
         try queue(at: root)
         print("Activity: Claude and Codex turn detection and the pending queue passed.")
     }
@@ -116,6 +117,41 @@ enum ActivityTests {
         precondition(read(codex) == .idle, "one record larger than the first window")
     }
 
+    @MainActor private static func liveUpdates(at root: URL) throws {
+        let worker = try session(.codex, root)
+        let handle = try FileHandle(forWritingTo: worker.file)
+        defer { try? handle.close() }
+        try handle.seekToEnd()
+        var reads = 0
+        let watcher = Task { @MainActor in
+            for await _ in LiveTranscript.writes(to: worker.file) { reads += 1 }
+        }
+        defer { watcher.cancel() }
+        func waitForWrite(after previous: Int) {
+            let deadline = Date().addingTimeInterval(3)
+            while reads == previous && Date() < deadline {
+                RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+            }
+            precondition(reads > previous, "No live notification while the file is open")
+        }
+        waitForWrite(after: 0)
+        var transcript = SubagentTranscript()
+        try transcript.update(worker)
+        let message = #"{"type":"event_msg","payload":{"type":"agent_message","message":"first"}}"#
+        let before = reads
+        try handle.write(contentsOf: Data((message + "\n" + message.prefix(18)).utf8))
+        waitForWrite(after: before)
+        try transcript.update(worker)
+        precondition(transcript.messages.map(\.text) == ["first"])
+        try handle.write(contentsOf: Data((message.dropFirst(18) + "\n").utf8))
+        try transcript.update(worker)
+        try transcript.update(worker)
+        precondition(transcript.messages.map(\.text) == ["first", "first"])
+        try Data((message + "\n").utf8).write(to: worker.file, options: .atomic)
+        try transcript.update(worker)
+        precondition(transcript.messages.map(\.text) == ["first"])
+    }
+
     @MainActor private static func queue(at root: URL) throws {
         let states = States()
         let stamp = Date(timeIntervalSince1970: 1_000)
@@ -143,6 +179,18 @@ enum ActivityTests {
             }
             return outcome
         }
+
+        states[a.id] = .running
+        var patched = false
+        Task { @MainActor in
+            await queue.refresh([a, b])
+            states[b.id] = .idle
+            await queue.refresh([b], partial: true)
+            patched = true
+        }
+        wait { patched }
+        precondition(queue.activity[a.id] == .running && queue.activity[b.id] == .idle)
+        states[b.id] = .unknown
 
         for state in [SessionActivity.idle, .unknown] {
             states[a.id] = state

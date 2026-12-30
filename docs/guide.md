@@ -16,7 +16,7 @@
 
 ## Continuing local sessions
 
-Open **Sessions** to see local Codex and Claude Code conversations from the default, configured and saved profile stores. Contextcrew scans when the tab opens and refreshes it every 30 seconds while visible. Shared stores appear once. The list excludes Codex Guardian reviews and subagent runs, plus Claude Code subprocess sessions. Sessions with the same workspace path appear under the same project, and each conversation keeps its own session ID.
+Open **Sessions** to see local Codex and Claude Code conversations from the default, configured and saved profile stores. While Sessions is visible, Contextcrew watches for local changes and checks the full list every 30 seconds as a fallback. It watches up to 16 recent or running subagent transcripts directly, prioritizing the open session. Messages appear as the agent saves them. A spinner beside **Running** indicates an active subagent unless Reduce Motion is on. Shared stores appear once. **Subagent** marks Codex workers and Claude Code subprocesses with their own local session IDs. Click **Open** to read their messages without interrupting a turn. **Running** appears separately while a turn is active. **Exec** marks Codex command runs and **Automated** marks Claude sessions initiated by the host. Search for a label to find those sessions. Codex Guardian reviews stay hidden. Sessions with the same workspace path appear under the same project, and each conversation keeps its own session ID.
 
 Codex compresses conversations it has not used for a while. Contextcrew asks the Codex server bundled with Codex Desktop to read them on this Mac, so they stay in the list and can be continued like any other session. Without Codex Desktop, those older sessions are not listed.
 
