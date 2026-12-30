@@ -195,11 +195,13 @@ enum Return {
     }
 
     // Leaves out the turns a session was given when it was made, unless the whole conversation is asked for.
-    static func own(_ session: LocalSession, since: Int64, whole: Bool = false) throws -> [Message] {
-        try readUpdates(session, since: since, whole: whole).messages
+    static func own(_ session: LocalSession, since: Int64, until: Int64 = .max, whole: Bool = false) throws -> [Message] {
+        try readUpdates(session, since: since, until: until, whole: whole).messages
     }
 
-    private static func readUpdates(_ session: LocalSession, since: Int64, whole: Bool = false) throws -> (messages: [Message], missingAnchor: Bool, worked: Bool) {
+    // Worked: an agent also ran or changed something. Goes on: some of that came after the last message.
+    private static func readUpdates(_ session: LocalSession, since: Int64, until: Int64 = .max, whole: Bool = false) throws
+        -> (messages: [Message], missingAnchor: Bool, worked: Bool, goesOn: Bool) {
         // The place of the last message that was passed on counts, not the time: a clock can be set back.
         let last = Array(text(since).utf8)
         var lines: [Data] = [], old: Set<Int> = [], isLater = false, byTime = since > 0
@@ -226,7 +228,7 @@ enum Return {
         let ref = SessionRef(session)
         var said: [Message] = [], first = 0, liveStart = 0
         func add(_ role: String, _ text: String, _ time: Int64?) {
-            guard let time, !byTime || time > since, !text.isEmpty, whole || role != "summary" else { return }
+            guard let time, !byTime || time > since, time <= until, !text.isEmpty, whole || role != "summary" else { return }
             // Within a turn, every reply but the last is a progress update.
             if role == "assistant", said.count > liveStart, said.last?.role == "assistant" { said.removeLast() }
             said.append(Message(role: role, text: text, time: time, source: ref))
@@ -261,7 +263,16 @@ enum Return {
             let text = all[index].role == "user" ? HandoffPrompt(parsing: all[index].text).map { HandoffPrompt.withoutMarkers($0.added) } : nil
             add(all[index].role, text ?? all[index].text, milliseconds(times[index]))
         }
-        return (said, byTime, Step.isIn(lines))
+        let worked = Step.isIn(lines), end = said.last?.time ?? since
+        var goesOn = false
+        if worked {
+            for line in lines.reversed() {
+                guard let time = (Transcript.record(line)?["timestamp"] as? String).flatMap(milliseconds) else { continue }
+                if Step.isIn([line]) { goesOn = time > end; break }
+                if time <= end { break }
+            }
+        }
+        return (said, byTime, worked, goesOn)
     }
 
     // Sorted by time, but never against the order in which one session has them.
@@ -410,6 +421,8 @@ enum Return {
         var messages: [Message] = []
         // The part of each session this covers, as the lines the text ends with.
         var references: [String] = []
+        // Where the lookup finds the same and what was done there. After going back, a reference starts at a place that is gone.
+        var lookups: [String] = []
         // Codex compresses old conversations in a way only Codex can read.
         var unreadable: [SessionRef] = []
         var rewound = false
@@ -420,19 +433,19 @@ enum Return {
 
     static func news(for session: LocalSession, task: TaskRecord, homes: [SessionHome], pending: Set<SessionRef> = [],
                      inheritedOpening: LocalSession? = nil) -> News {
-        let ref = SessionRef(session), start = opening(inheritedOpening ?? session)
+        let ref = SessionRef(session), opened = opening(inheritedOpening ?? session)
         // A session made by a handoff knows what was said until then. Nothing was said elsewhere before the first one.
-        let seen = inheritedOpening == nil ? received(session, start) : [:]
-        var news = News(), lists: [[Message]] = [], openings = [ref: start.record]
+        let seen = inheritedOpening == nil ? received(session, opened) : [:]
+        var news = News(), lists: [[Message]] = [], openings = [ref: opened.record]
         for other in task.sessions where other != ref {
             guard let there = locate(other, homes: homes) else { continue }
-            let from = seen[other]?.to ?? start.knows(other)
+            let from = seen[other]?.to ?? opened.knows(other)
             func cover(to: Int64) { news.references.append("\(mark)\(other.client.rawValue):\(other.uuid.uuidString.lowercased()):\(from):\(to)") }
             // While Undo is available the file still contains the discarded suffix.
             // Reset the receipt so Undo can replay it on the next normal submit.
             if pending.contains(other) {
                 news.rewound = true
-                cover(to: start.knows(other))
+                cover(to: opened.knows(other))
                 continue
             }
             guard let update = try? readUpdates(there, since: from) else {
@@ -442,14 +455,14 @@ enum Return {
                 if !told, changed(there.file).timeIntervalSince1970 * 1_000 > Double(from + 1_000) { news.unreadable.append(other); cover(to: from) }
                 continue
             }
-            var said = update.messages
+            var said = update.messages, start = from, worked = update.worked, goesOn = update.goesOn
             // A source can retract a turn already seen by the receiver. Its old
             // endpoint is absent on the active path. Rebuild only from the linked
             // opening and acknowledge the new endpoint, even for an empty branch.
-            let baseline = start.knows(other)
+            let baseline = opened.knows(other)
             let lost = update.missingAnchor && from != baseline && seen[other]?.from != from
-            if lost, let current = try? own(there, since: baseline) {
-                said = current
+            if lost, let current = try? readUpdates(there, since: baseline) {
+                (said, start, worked, goesOn) = (current.messages, baseline, current.worked, current.goesOn)
                 news.rewound = true
             }
             // A copy of a Claude session repeats what the first one has.
@@ -464,8 +477,10 @@ enum Return {
             }
             guard let last = said.last else { continue }
             lists.append(said)
-            news.worked = news.worked || update.worked
+            news.worked = news.worked || worked
             cover(to: last.time)
+            // Work without a message after it has no end yet: the agent there is still at it, or the user stopped it.
+            news.lookups.append("\(other.client.rawValue):\(other.uuid.uuidString.lowercased()):\(start):\(goesOn ? now : String(last.time))")
         }
         news.messages = merged(lists)
         return news
@@ -483,9 +498,7 @@ enum Return {
             ($0.role == "image" ? "assistant" : $0.role, $0.text.replacingOccurrences(of: mark, with: "contextcrew-ref ", options: .caseInsensitive)
                 .replacingOccurrences(of: end, with: "(End of record)", options: .caseInsensitive))
         }
-        let references = news.references.joined(separator: "\n"), command = readCommand(news.references.filter { line in
-            news.messages.contains { line.contains($0.source.uuid.uuidString.lowercased()) }
-        }.map { String($0.dropFirst(mark.count)) })
+        let references = news.references.joined(separator: "\n"), command = readCommand(news.lookups)
         let kept = HandoffPrompt.excerpts(request: nil, messages: messages, task: nil,
                                           limit: limit - references.utf16.count - command.utf16.count).messages
         let agents = sources(news.messages.map(\.source)), left = messages.count - kept.count
@@ -510,25 +523,32 @@ enum Return {
 
     // MARK: Looking up what did not fit
 
+    private static let now = "now"
+
     static func readCommand(_ parts: [String]) -> String {
         "'" + link.path.replacingOccurrences(of: "'", with: "'\\''") + "' read " + parts.joined(separator: " ")
     }
 
     // The agent runs this itself. It prints messages and steps, and only from sessions of a task. A number prints the output of
     // that step, and a word only the lines that have it.
-    static func read(_ arguments: [String], tasks: URL, homes: [SessionHome]) -> String? {
-        let linked = Set((Transcript.read(tasks).map(TaskStore.read) ?? []).filter(\.isLinked).flatMap(\.sessions))
-        let parts = arguments.flatMap { parseRanges(mark + $0) }.filter { linked.contains($0.source) }
+    static func read(_ arguments: [String], tasks: URL, homes: [SessionHome], index: ClaudeWorkspace.Index? = nil) -> String? {
+        let all = Transcript.read(tasks).map(TaskStore.read) ?? []
+        let linked = all.filter(\.isLinked).reduce(into: Set<SessionRef>()) { found, task in
+            let (task, pending) = current(task, in: index, tasks: all, homes: homes)
+            found.formUnion(Set(task.sessions).subtracting(pending))
+        }
+        let parts = arguments.flatMap { parseRanges(mark + ($0.hasSuffix(":" + now) ? $0.dropLast(now.count) + String(Int64.max) : $0)) }
+            .filter { linked.contains($0.source) && $0.from >= 0 && $0.from <= $0.to }
         var said: [[Message]] = [], steps: [Step] = []
         for part in parts {
             guard let session = locate(part.source, homes: homes) else { continue }
-            said.append(((try? own(session, since: part.from)) ?? []).filter { $0.time <= part.to })
+            said.append((try? own(session, since: part.from, until: part.to)) ?? [])
             steps += (try? Step.all(in: session, from: part.from, to: part.to, time: milliseconds)) ?? []
         }
         steps = steps.enumerated().sorted { ($0.element.time, $0.offset) < ($1.element.time, $1.offset) }.map(\.element)
         let wanted = Set(arguments.compactMap(Int.init).filter { 1...max(1, steps.count) ~= $0 }), everything = arguments.contains("output")
         func full(_ number: Int) -> String { "[\(number)] \(steps[number - 1].what)\n" + (everything ? steps[number - 1].output : steps[number - 1].brief) }
-        let words = arguments.filter { !$0.isEmpty && $0 != "output" && Int($0).map(wanted.contains) != true && $0.range(of: "^(claude|codex):", options: .regularExpression) == nil }
+        let words = arguments.filter { !$0.isEmpty && $0 != "output" && Int($0).map(wanted.contains) != true && $0.range(of: "^(claude|codex|before):", options: .regularExpression) == nil }
         if !words.isEmpty, !parts.isEmpty {
             func holding(_ text: String) -> String {
                 // A long line, such as JSON, is shown around the word.
@@ -551,9 +571,11 @@ enum Return {
         }
         // Every further call makes the agent read its whole conversation again, so the first one also brings the output, up to
         // what both agents show of a command. The latest steps matter most. A word still finds the others.
-        let messages = merged(said), earlier = everything ? 0 : max(0, steps.count - 100)
+        let before = arguments.first { $0.hasPrefix("before:") }.flatMap { Int($0.dropFirst(7)) }.map { min(max($0 - 1, 0), steps.count) }
+        // An earlier part of the list is only that. The messages came with the first one.
+        let messages = before == nil ? merged(said) : [], end = before ?? steps.count, earlier = everything ? 0 : max(0, end - 100)
         var room = min(12_000, 28_000 - messages.reduce(0) { $0 + $1.text.count }), lines: [Int: String] = [:]
-        for number in (earlier..<steps.count).reversed().map({ $0 + 1 }) {
+        for number in (earlier..<end).reversed().map({ $0 + 1 }) {
             let step = steps[number - 1], output = step.output.isEmpty ? "" : "\n" + step.brief
             let fits = !everything && output.count <= room
             if fits { room -= output.count }
@@ -570,7 +592,7 @@ enum Return {
         addSteps(until: .max)
         guard !text.isEmpty else { return nil }
         if !steps.isEmpty, !everything {
-            text.insert("[A number marks something the agent ran or changed, with its output if there was room. […] marks what was left out. Add words to the end of this command to print every line that has one of them, a number for that output, or the word output for everything.\(earlier > 0 ? " The first \(earlier) are not listed." : "")]", at: 0)
+            text.insert("[A number marks something the agent ran or changed, with its output if there was room. […] marks what was left out. Add words to the end of this command to print every line that has one of them, a number for that output, or the word output for everything.\(earlier > 0 ? " The first \(earlier) are not listed: before:\(earlier + 1) lists the last of them." : "")]", at: 0)
         }
         return text.joined(separator: "\n\n") + "\n"
     }
@@ -583,7 +605,7 @@ enum Return {
         let arguments = CommandLine.arguments.dropFirst()
         if arguments.first == "read" {
             alarm(20)
-            guard let found = read(Array(arguments.dropFirst()), tasks: TaskStore.standardFile, homes: homes()) else {
+            guard let found = read(Array(arguments.dropFirst()), tasks: TaskStore.standardFile, homes: homes(), index: .active()) else {
                 print("Nothing found. The conversation may have changed since.")
                 exit(1)
             }
@@ -623,6 +645,18 @@ enum Return {
         return nil
     }
 
+    // The sessions of a task as Claude Desktop has them now, and those where the user can still undo going back. The app saves
+    // the same a little later.
+    private static func current(_ task: TaskRecord, in index: ClaudeWorkspace.Index?, tasks: [TaskRecord], homes: [SessionHome]) -> (TaskRecord, Set<SessionRef>) {
+        guard let index else { return (task, []) }
+        let task = task.followingRewinds(in: index) { next in
+            locate(next, homes: homes) != nil && !tasks.contains { $0.sessions.contains(next) }
+        }
+        return (task, Set(task.sessions.filter {
+            $0.client == .claude && index.pendingRewind(root: task.rewindRoots?[$0.uuid.uuidString] ?? $0.uuid, current: $0.uuid, project: task.project)
+        }))
+    }
+
     static func reply(to input: Data, client: Client, tasks: URL, homes: [SessionHome]) -> Data? {
         guard let event = Transcript.record(input), let id = (event["session_id"] as? String).flatMap(UUID.init(uuidString:)),
               // Most sessions belong to no task, and every message waits for this.
@@ -659,16 +693,7 @@ enum Return {
                 (match, inherited) = matches[0]
             }
             if let original = match {
-                let resolved = original.followingRewinds(in: index) { next in
-                    locate(next, homes: homes) != nil && !TaskStore.read(data).contains { $0.sessions.contains(next) }
-                }
-                match = resolved
-                for source in resolved.sessions where source != ref && source.client == .claude {
-                    let root = resolved.rewindRoots?[source.uuid.uuidString] ?? source.uuid
-                    if index.pendingRewind(root: root, current: source.uuid, project: resolved.project) {
-                        pending.insert(source)
-                    }
-                }
+                (match, pending) = current(original, in: index, tasks: TaskStore.read(data), homes: homes)
             }
         }
         guard let task = match, task.sessions.contains(ref) else { return nil }

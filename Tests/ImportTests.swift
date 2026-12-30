@@ -79,6 +79,10 @@ enum ImportTests {
         check(total > 150_000 && total <= HandoffContent.limit, "\(total)")
         check(fitted.request?.hasPrefix("First request") == true && fitted.messages.last?.text == huge.messages.last?.text)
         check(fitted.fitted.messages.count == fitted.messages.count)
+        // One message can be longer than all there is room for. It keeps its start and its end.
+        let report = HandoffContent(folder: huge.folder, title: nil, request: nil, messages: [("user", String(repeating: "u", count: 40_000)), ("assistant", "Start " + String(repeating: "👨‍👩‍👧", count: 40_000) + " end")],
+                                    worktreeRemoved: false, branch: nil).fitted.messages.last!.text
+        check(report.hasPrefix("Start ") && report.hasSuffix(" end") && report.contains("[…]") && 150_000...HandoffContent.limit ~= report.utf16.count, "\(report.utf16.count)")
     }
 
     @MainActor private static func handsImportsOn(at root: URL) throws {

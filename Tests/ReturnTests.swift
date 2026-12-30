@@ -131,6 +131,7 @@ enum ReturnTests {
         try importedEnding(world())
         try readsWhatDidNotFit(world())
         try readsWhatWasDone(world())
+        try looksUpWhatIsEasilyLost(world())
         try goesBackAndForth(world())
         try codexGoesBack(world())
         try codexGoesBackWithinTheFile(world())
@@ -284,12 +285,57 @@ enum ReturnTests {
         let big = (0..<300).map { i in "word" + String(repeating: "a", count: i + 1) }.joined(separator: "\n")
         try w.add((0..<130).map { item(["type": "CommandExecution", "id": "m\($0)", "command": ["/bin/zsh", "-lc", "job \($0)"], "exit_code": $0 == 40 ? 1 : 0, "aggregated_output": big]) }, to: w.file(b))
         try w.say("assistant", "Many", in: b)
-        let many = Return.read(parts(try w.send("Then?", in: a, task)), tasks: tasks, homes: w.homes) ?? ""
-        precondition(many.count < 28_000 && many.contains("[130] Shell: job 129\nword") && many.contains("[41] Shell: job 40 → failed: …") && many.contains("The first 30 are not listed.")
+        let all = parts(try w.send("Then?", in: a, task)), many = Return.read(all, tasks: tasks, homes: w.homes) ?? ""
+        precondition(many.count < 28_000 && many.contains("[130] Shell: job 129\nword") && many.contains("[41] Shell: job 40 → failed: …") && many.contains("The first 30 are not listed: before:31 ")
                      && !many.contains("[30] ") && many.contains("[31] "), "\(many.count) " + many.prefix(600))
+        let early = Return.read(all + ["before:31"], tasks: tasks, homes: w.homes) ?? ""
+        precondition(early.contains("[1] Shell: job 0\n") && early.contains("[30] ") && !early.contains("[31] ") && !early.contains("Many") && !early.contains("not listed"), early)
         // Without commands or edits, the note has nothing to add.
         try w.say("user", "Only words", in: b)
         try check(!w.send("Fine", in: a, task).contains("' read "))
+    }
+
+    private static func looksUpWhatIsEasilyLost(_ w: World) throws {
+        func parts(_ note: String) -> [String] { (note.components(separatedBy: "/hook' read ").dropFirst().first ?? "").prefix { $0 != "]" && !$0.isNewline }.split(separator: " ").map(String.init).filter { $0.contains(":") } }
+        func ran(_ command: [String], _ output: String, _ fields: [String: Any] = ["exit_code": 0]) -> [String: Any] {
+            w.event(["type": "item_completed", "item": ["type": "CommandExecution", "id": UUID().uuidString, "command": command, "aggregated_output": output].merging(fields) { $1 }])
+        }
+        let tasks = w.root.appendingPathComponent("tasks.json"), a = try w.begin(.claude, "Start"), b = try w.begin(.codex), task = w.task(a, b)
+        func look(_ parts: [String]) -> String { Return.read(parts, tasks: tasks, homes: w.homes) ?? "" }
+
+        // The user stopped the agent before it said anything, and it had already run something.
+        try w.say("user", "Deploy it", in: b)
+        try w.add([ran(["/bin/zsh", "-lc", "make deploy"], "half done", ["status": "failed"]), ran(["git", "status", "--short"], "M shop.py")], to: w.file(b))
+        let stopped = parts(try w.send("What happened?", in: a, task)), first = look(stopped)
+        precondition(first.contains("[1] Shell: make deploy → failed\nNo exit code\nhalf done"), first)
+        precondition(first.contains("[2] Shell: git status --short\nM shop.py"), first)
+        // The same command also finds what came later, and an update stays although a later one follows it.
+        try w.say("assistant", "Looking", in: b)
+        try w.add([ran(["/bin/zsh", "-lc", "ls"], "shop.py")], to: w.file(b))
+        let working = parts(try w.send("And?", in: a, task))
+        try w.say("assistant", "Finished", in: b)
+        precondition(look(stopped).contains("Shell: ls") && look(working).contains("Finished"), look(working))
+        try w.add([ran(["/bin/zsh", "-lc", "make"], "ok")], to: w.file(b))
+        try w.say("assistant", "Built", in: b)
+        let closed = parts(try w.send("So?", in: a, task))
+        try w.say("assistant", "Later", in: b)
+        precondition(look(closed).contains("Codex: Built") && !look(closed).contains("Later"), look(closed))
+
+        // After going back, the lookup covers what counts now, although it ends before the last note did.
+        func use(_ command: String) -> [[String: Any]] { [["type": "tool_use", "id": UUID().uuidString, "name": "Bash", "input": ["command": command]]] }
+        try w.add([w.claude("assistant", use("make early"), in: a.uuid)], to: w.file(a))
+        try w.say("assistant", "Early", in: a)
+        let place = w.last[a.uuid]!
+        try w.say("user", "Withdrawn", in: a)
+        try check(w.send("Hm", in: b, task).contains("Withdrawn"))
+        try w.add([["type": "last-prompt", "rewound": true, "leafUuid": place]], to: w.file(a))
+        let back = try w.send("Now?", in: b, task)
+        precondition(back.contains("withdrawn") && look(parts(back)).contains("Bash: make early") && !look(parts(back)).contains("Withdrawn"), back + look(parts(back)))
+        for wrong in ["codex:\(b.uuid.uuidString):\(Int64.min):\(Int64.max)", "codex:\(b.uuid.uuidString):5:4"] { precondition(look([wrong]).isEmpty, wrong) }
+
+        // Lines that differ in a word are not similar, even if a number is attached to it.
+        let log = Step(time: 0, what: "", failed: false, output: (0..<400).map { $0 == 300 ? "ERROR\($0): 3f2a\($0)" : "OK\($0): 3f2a\($0)" }.joined(separator: "\n"))
+        precondition(log.brief == "OK0: 3f2a0\nOK1: 3f2a1\nOK2: 3f2a2\n[… 297 similar lines]\nERROR300: 3f2a300\n[… 99 similar lines]", log.brief)
     }
 
     private static func goesBackAndForth(_ w: World) throws {

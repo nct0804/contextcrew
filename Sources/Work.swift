@@ -17,13 +17,13 @@ struct Step {
     // differ only in their numbers, the first three.
     var brief: String {
         guard output.count > 2_000 else { return output }
-        var seen: [String: Int] = [:], kept: [String] = [], similar = 0
+        var seen: [[UInt8]: Int] = [:], kept: [String] = [], similar = 0
         func addSimilar() {
             if similar > 0 { kept.append("[… \(similar) similar lines]") }
             similar = 0
         }
         for line in output.components(separatedBy: .newlines) {
-            let shape = line.split(separator: " ").map { $0.contains(where: \.isNumber) ? "#" : $0 }.joined(separator: " ")
+            let shape = Self.shape(line)
             seen[shape, default: 0] += 1
             if seen[shape]! > 3 { similar += 1 } else { addSimilar(); kept.append(line) }
         }
@@ -31,6 +31,23 @@ struct Step {
         let text = kept.joined(separator: "\n")
         let short = text.count > 4_000 ? text.prefix(1_000) + "\n[… \(text.count - 3_000) characters]\n" + text.suffix(2_000) : text[...]
         return short.count < output.count ? String(short) : output
+    }
+
+    // Numbers and IDs do not count, but the word a number is attached to does: OK1 is like OK2 and unlike ERROR3.
+    private static func shape(_ line: String) -> [UInt8] {
+        var shape: [UInt8] = [], word: [UInt8] = []
+        func isDigit(_ byte: UInt8) -> Bool { 48...57 ~= byte }
+        func addWord() {
+            defer { word.removeAll(keepingCapacity: true) }
+            guard word.contains(where: isDigit) else { shape += word; return }
+            if word.allSatisfy({ isDigit($0) || 97...102 ~= $0 | 32 }) { shape.append(35); return }
+            for byte in word where !isDigit(byte) || shape.last != 35 { shape.append(isDigit(byte) ? 35 : byte) }
+        }
+        for byte in line.utf8 {
+            if isDigit(byte) || 97...122 ~= byte | 32 || byte > 127 { word.append(byte) } else { addWord(); shape.append(byte) }
+        }
+        addWord()
+        return shape
     }
 
     private static func short(_ text: String, _ limit: Int) -> String {
@@ -60,12 +77,12 @@ struct Step {
         var calls: [(id: String, time: Int64, what: String)] = [], results: [String: (failed: Bool, output: String)] = [:]
         // Codex does not always note each command. Then only the call that ran it and what the agent got back are stored. A call
         // can also run nothing and only print more of an earlier output, which may be the part that matters.
-        var items = 0, open: [String: (items: Int, output: String)] = [:]
+        var known: Set<String> = [], items = 0, open: [String: (items: Int, output: String)] = [:]
         var answers: Set<[UInt8]> = [], first = Int.max
         func add(_ record: [String: Any], at: Int64) {
             for block in blocks(record).reversed() where block["type"] as? String == "tool_use" {
                 guard let id = block["id"] as? String, let name = block["name"] as? String, !looking.contains(name),
-                      !calls.contains(where: { $0.id == id }) else { continue }
+                      known.insert(id).inserted else { continue }
                 calls.append((id, at, name + ": " + subject(block["input"])))
             }
         }
@@ -149,10 +166,12 @@ struct Step {
     private static func codex(_ item: [String: Any]) -> (what: String, failed: Bool, output: String)? {
         switch item["type"] as? String {
         case "CommandExecution":
-            // The command is the last part, after the shell and its options.
-            guard let command = (item["command"] as? [String])?.last ?? item["command"] as? String else { return nil }
-            let code = item["exit_code"] as? Int ?? 0, output = item["aggregated_output"] as? String ?? ""
-            return ("Shell: " + command, code != 0, code == 0 ? output : "Exit code \(code)\n" + output)
+            let parts = item["command"] as? [String] ?? []
+            // The command is the last part, after the shell and its option.
+            guard let command = parts.count == 3 && parts[1].hasPrefix("-") && parts[1].hasSuffix("c") ? parts[2] : parts.isEmpty ? item["command"] as? String : parts.joined(separator: " ") else { return nil }
+            // A command that was stopped or refused has no exit code.
+            let code = item["exit_code"] as? Int, output = item["aggregated_output"] as? String ?? "", failed = code.map { $0 != 0 } ?? (item["status"] as? String == "failed")
+            return ("Shell: " + command, failed, failed ? (code.map { "Exit code \($0)\n" } ?? "No exit code\n") + output : output)
         case "FileChange":
             guard let changes = item["changes"] as? [String: Any] else { return nil }
             let diffs = changes.sorted { $0.key < $1.key }.map { path, change in

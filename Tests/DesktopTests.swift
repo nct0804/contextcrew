@@ -146,6 +146,19 @@ struct DesktopTests {
         precondition(a.pendingRewind(root:original,current:child,project:"/test"))
         precondition(!a.pendingRewind(root:original,current:original,project:"/test"))
         precondition(!a.pendingRewind(root:original,current:child,project:"/other"))
+        // While the user can undo going back, a lookup does not show what may be withdrawn.
+        let store = root.appendingPathComponent("lookup"), tasks = root.appendingPathComponent("lookup.json"), folder = store.appendingPathComponent("projects/test")
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        try JSONSerialization.data(withJSONObject: ["type":"user","uuid":UUID().uuidString.lowercased(),"parentUuid":NSNull(),"sessionId":child.uuidString.lowercased(),"cwd":"/test","isSidechain":false,
+                                                    "timestamp":"2026-12-01T10:00:00.000Z","message":["role":"user","content":"Hello"]] as [String:Any]).write(to: folder.appendingPathComponent(child.uuidString.lowercased() + ".jsonl"))
+        func look(_ session: UUID, saved: UUID) throws -> String? {
+            struct Archive: Encodable { let version = 1; let tasks: [TaskRecord] }
+            try JSONEncoder().encode(Archive(tasks: [TaskRecord(id: UUID(), project: "/test", sessions: [SessionRef(client: .claude, uuid: saved), SessionRef(client: .codex, uuid: UUID())],
+                                                                created: Date(), updated: Date(), rewindRoots: [saved.uuidString: original])])).write(to: tasks)
+            return Return.read(["claude:\(session.uuidString):0:now"], tasks: tasks, homes: [SessionHome(client: .claude, directory: store, label: "Test")], index: a)
+        }
+        let undoable = try look(child, saved: child)
+        precondition(undoable == nil)
         let live = SessionRef(client: .claude, uuid: child), incoming = SessionRef(client: .claude, uuid: UUID())
         var pendingTask = TaskRecord(id: UUID(), project: "/test", sessions: [live, SessionRef(client: .codex, uuid: UUID())],
                                      created: Date(), updated: Date(), rewindRoots: [child.uuidString: original])
@@ -162,6 +175,9 @@ struct DesktopTests {
         precondition(Return.firstSubmit(incoming, task: pendingTask, index: a, window: original) == nil)
         precondition(a.replacement(root:original,current:original,project:"/test") == child)
         precondition(a.replacement(root:original,current:mid,project:"/elsewhere") == nil)
+        // Once it is final, the lookup finds the new session at once, also before the app has saved it.
+        let replaced = try look(child, saved: original), withdrawn = try look(original, saved: original)
+        precondition(replaced == "User: Hello\n" && withdrawn == nil, replaced ?? "")
         let oldRef = SessionRef(client:.claude,uuid:original), newRef = SessionRef(client:.claude,uuid:child)
         let otherRef = SessionRef(client:.codex,uuid:UUID())
         var previous = TaskRecord(id:UUID(),project:"/test",sessions:[oldRef,otherRef],created:Date(),updated:Date())
