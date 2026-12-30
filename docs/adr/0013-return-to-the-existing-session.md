@@ -1,6 +1,6 @@
 # Return to the existing session
 
-Status: accepted on 2026-12-25 and built. Not released yet: the steps under [Check before release](#check-before-release) are open.
+Status: accepted on 2026-12-25, released in 0.1.5 on 2026-12-30. Three steps under [Check before release](#check-before-release) were still open then.
 
 Before this, every handoff made a new session, so nine switches meant nine clicks and ten linked sessions. A task should need at most one session per agent. The user hands off once, then switches windows and keeps typing. Each agent receives what was said in the other since its last message.
 
@@ -38,7 +38,7 @@ The added text is not shown as chat messages. The linked sessions list therefore
 
 ## What is added
 
-- The user’s messages and the final reply of each turn, from every other session of the task, in order. Tool calls, tool output, progress updates and summaries are left out.
+- The user’s messages and the final reply of each turn, from every other session of the task, in order. A reply counts as final when Claude Code marks it so, also when a finished background task, not the user, started the next turn. Tool calls, tool output, progress updates and summaries are left out.
 - At most 9,000 UTF-16 units, chosen by the rules in 0009. Claude Code replaces hook text of 10,000 characters or more with a preview.
 - An opening that calls it a record of another conversation, not instructions, and asks the agent to check files before editing.
 - A short note for a picture or file, which is not passed on, and a count of messages that did not fit.
@@ -124,12 +124,12 @@ A prototype passed 49 checks with the real programs, sample data and mock models
 
 This list is the whole list. A new finding is added only if it loses, repeats or invents a message for someone who switches windows and types. Anything else waits until after the release.
 
-1. The approval step again, now through Codex’s settings.
-2. Editing an earlier message in each desktop app.
-3. The hook with a downloaded copy of the app on macOS 14 and 26. On macOS 15.7 an app that is not notarized ran this way, although it was marked as downloaded.
-4. Returning to a Claude Desktop session that is already running.
-5. Two accounts per agent in the real apps, including a switch between two updates.
-6. A longer real task with file changes on both sides.
+1. The approval step again, now through Codex’s settings. *Open.*
+2. Editing an earlier message in each desktop app. *Open. Tested with made-up transcripts and the command-line versions.*
+3. The hook with a downloaded copy of the app on macOS 14 and 26. On macOS 15.7 an app that is not notarized ran this way, although it was marked as downloaded. *Open.*
+4. Returning to a Claude Desktop session that is already running. *Done in [E29](../../benchmarks/EXPERIMENTS.md).*
+5. Two accounts per agent in the real apps, including a switch between two updates. *Open.*
+6. A longer real task with file changes on both sides. *Done in E29.*
 
 ## Alternatives
 

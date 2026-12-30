@@ -1,0 +1,9 @@
+step,build,from,to,situation,facts_right,facts_asked
+1,first,claude,codex,handoff,8,8
+2,first,codex,claude,window change,4,4
+3,first,claude,codex,window change after a turn the user did not type,1,2
+4,fixed,codex,claude,window change,1,1
+5,fixed,claude,codex,window change after a background task ended,3,3
+6,fixed,codex,claude,codex still working,4,4
+7,fixed,claude,codex,both agents stopped,3,3
+8,fixed,codex,claude,recall of everything,12,12

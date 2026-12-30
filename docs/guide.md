@@ -52,7 +52,7 @@ After that, switch windows and type. The plugin runs on your Mac when you send a
   ```
   Bash('/Users/YOU/Library/Application Support/Contextcrew/hook' read *)
   ```
-- **When you stop an agent before it says what it did**, the other one is told once that something happened there, and can look it up.
+- **When you stop an agent before it says what it did**, the other one is told once that something happened there, and can look it up. What the stopped command itself had printed is often lost, because the agents do not store it.
 - **When you go back to an earlier message** in Claude, the other agent is told that what came after it is withdrawn. It cannot forget what it already read, and changed files stay changed.
 - **When an agent compacts its conversation**, the next message brings the linked history along again, within the same limit.
 - **When the other agent is still working**, the added text says so. Its final reply follows with your next message.

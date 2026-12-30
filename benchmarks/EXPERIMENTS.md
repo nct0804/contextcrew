@@ -247,6 +247,28 @@ Every experiment behind [the benchmark data](README.md), in the order it ran. Da
 **What it means:** now one lookup is enough. Before, the agent got an empty range and had to guess a longer one, which worked in 5 runs. Eight runs are too few to prove the difference in facts (p = 0.2).
 **Also fixed after the review:** the lookup after going back to an earlier message covered the wrong part. A command that was stopped or refused counted as successful. A line such as ERROR4 could be left out as similar to OK3. One final message of more than 160,000 characters shrank to about 5,500. Steps before the last 100 can now be listed. Three rounds of review gave 24 findings. 20 were fixed, one of them only in part: a long Claude transcript is still read twice for a lookup. Four stayed: calls that overlap in Codex (0 of 4,874 real ones do), a result that arrives after the range (it is still true), a replaced Claude conversation whose file is missing for a moment, and one task asking for a session of another (it would need an ID that cannot be guessed, and the agent can read those files anyway).
 
+## E29. One handoff in the two desktop apps (30 Dec)
+
+**Question:** does it also hold in Claude Desktop and Codex Desktop, with a longer task and with both agents stopped halfway?
+**Setup:** a copy of this app with three planted bugs, and commands that work only once and print a random receipt. One handoff from Claude to Codex, then seven window changes. Both agents fix bugs, decisions change on the way (two new code names, a new deadline), and each agent is stopped once in a command that takes ten minutes. After each change the agent there is asked for facts from the other side. [Data](data/desktop-rounds.csv).
+
+| Step | Facts right |
+| --- | ---: |
+| 1. Handoff to Codex, which fixes the second bug | 8 of 8 |
+| 2. Back in Claude | 4 of 4 |
+| 3. Codex | **1 of 2** |
+| *The fault is fixed and the new build installed* | |
+| 4. Claude, fixes the third bug and leaves the tests running | 1 of 1 |
+| 5. Codex, after a background task started Claude’s last turn | 3 of 3 |
+| 6. Claude, while Codex is still working | 4 of 4 |
+| 7. Codex, after both were stopped | 3 of 3 |
+| 8. Claude, everything since the start | 12 of 12 |
+
+**The fault:** Codex named the old code name. Claude had given the new one in a reply, and the message after it was not typed by the user. Contextcrew then took that reply for a progress update and left it out. The same happens when a background task finishes and Claude goes on by itself. In 242 real Claude Code sessions on this Mac, 461 of 1,586 final replies were lost that way. Now it is one, written while the count ran. Claude Code marks the reply that ends a turn, and Contextcrew now goes by that mark. Codex marks its progress updates itself and was not affected.
+**Stopped commands:** both agents knew which command had run and that it was stopped, and said that they did not know its receipt. That is right: neither app had stored what the command printed before it was stopped.
+**Not faster or slower:** a message waits as long as before in a very long conversation (731 and 157 ms, before 730 and 157).
+**Limits:** one run. The handoff was started through the app’s own function instead of a click, because the test could not control Contextcrew’s window. Claude’s messages came from another Claude session, not from the keyboard, so Contextcrew does not pass them on, only the replies. In step 2 the test had first told Claude not to look at other sessions, so two of the four facts came only after that was taken back. The lookup ran without a question because Claude was in auto mode. One account per agent.
+
 ## Open questions
 
 - Switch between two real Claude accounts and check that a Claude Code conversation resumes in both.
