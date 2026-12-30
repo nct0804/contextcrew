@@ -84,6 +84,9 @@ class Run(base.Chain):
     def begin(self, method, name, seed):
         self.link = os.path.dirname(self.tasks) + "/hook"
         self.create("return" if method.startswith("crew") else "plain", name)
+        # Claude Code keeps its sessions in the real home. The app's code looks in this run's.
+        project = re.sub(r"[^A-Za-z0-9]", "-", os.path.realpath(self.repo))
+        os.symlink(os.path.expanduser(f"~/.claude/projects/{project}"), f"{self.claude_home}/projects/{project}")
         self.build = f"{WORK}/{method}" if method.startswith("crew") else None
         if self.build:  # the agents run it without knowing this run's folder
             open(self.link, "w").write(f"#!/bin/sh\nCFFIXED_USER_HOME='{self.home}' exec '{self.build}/hook' \"$@\"\n")

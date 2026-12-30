@@ -218,16 +218,30 @@ enum ReturnTests {
         func parts(_ note: String) -> [String] { note.components(separatedBy: "/hook' read ")[1].prefix { $0 != "]" && !$0.isNewline }.split(separator: " ").map(String.init).filter { $0.contains(":") } }
         try w.say("user", "Run the tests", in: a)
         try w.add([w.claude("assistant", [use("t1", "Bash", ["command": "make test"]), use("t2", "Read", ["file_path": "/x/seen.py"]),
-                                          use("t3", "Bash", ["command": "'/h/Contextcrew/hook' read claude:1"])], in: a.uuid)], to: w.file(a))
+                                          use("t3", "Bash", ["command": "'/h/Contextcrew/hook' read claude:1"])], in: a.uuid)].map { row in
+            var row = row, message = row["message"] as! [String: Any]
+            message["id"] = "msg_1"
+            row["message"] = message
+            return row
+        }, to: w.file(a))
         let call = w.last[a.uuid]!
         // Side by side, each result follows the call, and only one of them is followed by the reply.
         try w.add([w.claude("user", result("t1", String(repeating: "fine ", count: 90) + "E-77 at the end", failed: true), in: a.uuid, after: call),
                    w.claude("user", result("t2", "SEEN"), in: a.uuid, after: call)], to: w.file(a))
-        try w.say("assistant", "It failed.", in: a)
+        // Another call of the same answer, stored beside the line that goes on, and a copy of it that is no call.
+        let beside = { (kind: String, id: String) in
+            var row = w.claude("assistant", [use(id, "Bash", ["command": "make \(id)"])], in: a.uuid, after: call)
+            row["message"] = ["role": "assistant", "id": "msg_1", "content": [use(id, "Bash", ["command": "make \(id)"])]] as [String: Any]
+            row["type"] = kind
+            return row
+        }
+        let end = w.last[a.uuid]!
+        try w.add([beside("assistant", "lint"), beside("api-request-blob", "copy")], to: w.file(a))
+        try w.add([w.claude("assistant", "It failed.", in: a.uuid, after: end)], to: w.file(a))
         let note = try w.send("Go on", in: b, task)
         precondition(note.contains("It failed.") && !note.contains("make test") && note.contains("commands run there"), note)
         let list = Return.read(parts(note), tasks: tasks, homes: w.homes) ?? ""
-        precondition(list.contains("[1] Bash: make test → failed\nfine fine") && list.contains("E-77 at the end") && !list.contains("[2]") && !list.contains("SEEN"), list)
+        precondition(list.contains("[1] Bash: make test → failed\nfine fine") && list.contains("E-77 at the end") && list.contains("[2] Bash: make lint") && !list.contains("make copy") && !list.contains("[3]") && !list.contains("SEEN"), list)
         let position = { (text: String) in list.range(of: text)!.lowerBound }
         precondition(position("Run the tests") < position("make test") && position("make test") < position("It failed."), list)
         let full = Return.read(parts(note) + ["1"], tasks: tasks, homes: w.homes) ?? ""
@@ -252,6 +266,18 @@ enum ReturnTests {
         let cut = Return.read(long + ["1"], tasks: tasks, homes: w.homes) ?? "", whole = Return.read(long + ["1", "output"], tasks: tasks, homes: w.homes) ?? ""
         precondition(cut.contains("line 0 ok\nline 1 ok\nline 2 ok\n[… 447 similar lines]\nline 450 needle\n[… 449 similar lines]") && whole.contains(log), cut)
         precondition(Return.read(long + ["needle"], tasks: tasks, homes: w.homes) == "[1]: line 450 needle\n")
+        // Codex can store only the call, or the call and the command inside it.
+        func ran(_ id: String, _ code: String, _ inside: [[String: Any]], _ output: String) -> [[String: Any]] {
+            func row(_ fields: [String: Any]) -> [String: Any] { ["type": "response_item", "timestamp": w.time(), "payload": fields.merging(["call_id": id]) { $1 }] }
+            return [row(["type": "custom_tool_call", "name": "exec", "input": code])] + inside + [row(["type": "custom_tool_call_output", "output": [["type": "input_text", "text": output]]])]
+        }
+        try w.add(ran("x1", "text(await tools.exec_command({cmd:'probe'}))", [], "shard 9 is behind")
+                  + ran("x2", "text(await tools.exec_command({cmd:'both'}))", [item(["type": "CommandExecution", "id": "c4", "command": ["both"], "exit_code": 0, "aggregated_output": "once"])], "once")
+                  + ran("x3", "text('nothing ran')", [], "nothing ran") + ran("x4", "await tools.exec_command({cmd:'bad'})", [], "Script failed\nno"), to: w.file(b))
+        try w.say("assistant", "Probed", in: b)
+        let calls = Return.read(parts(try w.send("Now?", in: a, task)), tasks: tasks, homes: w.homes) ?? ""
+        precondition(calls.contains("[1] exec: text(await tools.exec_command({cmd:'probe'}))\nshard 9 is behind") && calls.contains("[2] Shell: both\nonce")
+                     && calls.contains("[3] exec: await tools.exec_command({cmd:'bad'}) → failed\nScript failed") && !calls.contains("nothing ran") && !calls.contains("[4]"), calls)
         // What does not fit is one line, and the latest goes first.
         let big = (0..<300).map { i in "word" + String(repeating: "a", count: i + 1) }.joined(separator: "\n")
         try w.add((0..<130).map { item(["type": "CommandExecution", "id": "m\($0)", "command": ["/bin/zsh", "-lc", "job \($0)"], "exit_code": $0 == 40 ? 1 : 0, "aggregated_output": big]) }, to: w.file(b))

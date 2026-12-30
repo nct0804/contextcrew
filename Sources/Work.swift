@@ -46,7 +46,10 @@ struct Step {
 
     // Reading and searching leave nothing behind, and the agent can do it again.
     private static let looking: Set<String> = ["Read", "Grep", "Glob", "LS", "ToolSearch", "TodoWrite"]
-    private static let marks = [#""type":"tool_use""#, #""CommandExecution""#, #""FileChange""#, #""McpToolCall""#].map { Array($0.utf8) }
+    private static let marks = [#""type":"tool_use""#, #""CommandExecution""#, #""FileChange""#, #""McpToolCall""#,
+                                #""type":"custom_tool_call""#, #""type":"custom_tool_call_output""#, #""type":"function_call""#, #""type":"function_call_output""#].map { Array($0.utf8) }
+
+    private static let running: Set<String> = ["exec", "exec_command", "shell", "shell_command", "apply_patch"]
 
     // Without decoding, because every message waits for this.
     static func isIn(_ lines: [Data]) -> Bool {
@@ -55,38 +58,75 @@ struct Step {
 
     static func all(in session: LocalSession, from: Int64, to: Int64, time: (String) -> Int64?) throws -> [Step] {
         var calls: [(id: String, time: Int64, what: String)] = [], results: [String: (failed: Bool, output: String)] = [:]
+        // Codex does not always note each command. Then only the call that ran it and what the agent got back are stored.
+        var items = 0, open: [String: (items: Int, output: String)] = [:]
+        var answers: Set<[UInt8]> = [], first = Int.max
+        func add(_ record: [String: Any], at: Int64) {
+            for block in blocks(record).reversed() where block["type"] as? String == "tool_use" {
+                guard let id = block["id"] as? String, let name = block["name"] as? String, !looking.contains(name),
+                      !calls.contains(where: { $0.id == id }) else { continue }
+                calls.append((id, at, name + ": " + subject(block["input"])))
+            }
+        }
         try Transcript.backwards(session) { line, copied in
-            guard !copied, isIn([line]), let record = Transcript.record(line),
-                  let at = (record["timestamp"] as? String).flatMap(time), at > from, at <= to else { return !copied }
+            guard !copied else { return false }
+            if session.home.client == .claude, let answer = answer(line) { answers.insert(answer) }
+            guard isIn([line]), let record = Transcript.record(line), let at = (record["timestamp"] as? String).flatMap(time) else { return true }
+            // A clock can be set back a little. The rest of a long conversation is not needed.
+            guard at > from, at <= to else { return at > from - 3_600_000 }
+            first = min(first, line.startIndex)
             if session.home.client == .claude {
-                for block in blocks(record).reversed() where block["type"] as? String == "tool_use" {
-                    guard let id = block["id"] as? String, let name = block["name"] as? String, !looking.contains(name) else { continue }
-                    calls.append((id, at, name + ": " + subject(block["input"])))
-                }
+                add(record, at: at)
             } else if let payload = record["payload"] as? [String: Any], payload["type"] as? String == "item_completed",
                       let item = payload["item"] as? [String: Any], let id = item["id"] as? String, let step = codex(item) {
+                items += 1
                 calls.append((id, at, step.what))
                 results[id] = (step.failed, step.output)
+            } else if let call = record["payload"] as? [String: Any], let id = call["call_id"] as? String, let type = call["type"] as? String {
+                if type.hasSuffix("_output") {
+                    open[id] = (items, text(call["output"]))
+                } else if let name = call["name"] as? String, running.contains(name), let what = (call["input"] ?? call["arguments"]) as? String,
+                          name != "exec" || what.contains("tools."), open[id].map({ $0.items == items }) ?? true {
+                    calls.append((id, at, name + ": " + what))
+                    let output = open[id]?.output ?? ""
+                    results[id] = (output.hasPrefix("Script failed"), output)
+                }
             }
             return true
         }
         if session.home.client == .claude, !calls.isEmpty, let data = Transcript.read(session.file) {
-            // Of tools that ran side by side, only one result is part of the conversation’s own line.
-            let wanted = Set(calls.map(\.id)), mark = Array(#""tool_result""#.utf8)
+            // Of tools that ran side by side, only one call and one result are part of the conversation’s own line.
+            let mark = Array(#""tool_result""#.utf8), use = marks[0], copy = Array(#""type":"api-request-blob""#.utf8)
             Transcript.backwards(data) { line in
-                guard Transcript.position(mark, in: line) != nil, let record = Transcript.record(line) else { return true }
+                guard let answer = answer(line), answers.contains(answer) else { return line.startIndex >= first }
+                if Transcript.position(use, in: line) != nil, Transcript.position(copy, in: line) == nil, let record = Transcript.record(line),
+                   let at = (record["timestamp"] as? String).flatMap(time), at > from, at <= to { add(record, at: at) }
+                return true
+            }
+            let wanted = Set(calls.map(\.id))
+            Transcript.backwards(data) { line in
+                guard line.startIndex >= first else { return false }
+                guard Transcript.position(mark, in: line) != nil, Transcript.position(copy, in: line) == nil, let record = Transcript.record(line) else { return true }
                 for block in blocks(record) where block["type"] as? String == "tool_result" {
                     guard let id = block["tool_use_id"] as? String, wanted.contains(id), results[id] == nil else { continue }
-                    let output = block["content"] as? String
-                        ?? (block["content"] as? [[String: Any]] ?? []).compactMap { $0["text"] as? String }.joined(separator: "\n")
-                    results[id] = (block["is_error"] as? Bool == true, output)
+                    results[id] = (block["is_error"] as? Bool == true, text(block["content"]))
                 }
                 return results.count < wanted.count
             }
         }
         // Looking something up here is no step of the task.
         let own = Return.link.lastPathComponent + "' read "
-        return calls.reversed().filter { !$0.what.contains(own) }.map { Step(time: $0.time, what: $0.what, failed: results[$0.id]?.failed ?? false, output: results[$0.id]?.output ?? "") }
+        return calls.reversed().enumerated().sorted { ($0.element.time, $0.offset) < ($1.element.time, $1.offset) }.map(\.element).filter { !$0.what.contains(own) }.map { Step(time: $0.time, what: $0.what, failed: results[$0.id]?.failed ?? false, output: results[$0.id]?.output ?? "") }
+    }
+
+    // The parts of one answer are stored in several records, which share its ID.
+    private static func answer(_ line: Data) -> [UInt8]? {
+        let key = Array(#""id":"msg_"#.utf8)
+        return Transcript.position(key, in: line).map { Array(line.dropFirst($0 + key.count).prefix { $0 != 34 }) }
+    }
+
+    private static func text(_ content: Any?) -> String {
+        content as? String ?? (content as? [[String: Any]] ?? []).compactMap { $0["text"] as? String }.joined(separator: "\n")
     }
 
     private static func blocks(_ record: [String: Any]) -> [[String: Any]] {
