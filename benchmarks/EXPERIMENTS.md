@@ -291,7 +291,35 @@ Every experiment behind [the benchmark data](README.md), in the order it ran. Da
 ## E31. The same handoffs with 0.1.6 (30 Dec)
 
 **Question:** do the results of E27, measured with 0.1.5, still hold for 0.1.6?
-**Setup:** the code of both versions read the same 31 recorded test sessions (21 Codex, 10 Claude Code): the handoff, the text for the next message and the lookup. Then the Claude → Claude runs of E27 again with 0.1.6. [Data](data/handoff-compare-016.csv).
-**Result:** the text was the same, character for character, in all 31. All five runs were complete, 16 of 16 facts each. Median 17.5 s (19.6 s with 0.1.5), 1,553 tokens written (1,373), 5,545 not from the cache (5,061). Five runs are too few to call any of these a difference.
-**In the background:** the build before the version number changed used 21 s of processor time in its first 81 minutes, about 0.4% of a core, while agents were at work, and 41 MB of memory at the end. The 0.1% and 28 MB in E30 are from a quiet minute right after the start.
-**Not measured:** the two directions with Codex, because its workspace was out of credits.
+**Setup:** the code of both versions read the same 31 recorded test sessions (21 Codex, 10 Claude Code): the handoff, the text for the next message and the lookup. Then all 15 Contextcrew runs of E27 again with 0.1.6. [Data](data/handoff-compare-016.csv).
+
+| Contextcrew, median of 15 runs | 0.1.5 | 0.1.6 |
+| --- | ---: | ---: |
+| Facts right, all runs | 240 of 240 | 240 of 240 |
+| Seconds | 29 | 24 |
+| Written by the model | 1,313 | 1,043 |
+| Tokens from the cache | 138,050 | 114,046 |
+| Tokens not from the cache | 9,207 | 11,322 |
+
+**Result:** the text was the same, character for character, in all 31. So the numbers differ because models and servers do, not because the handoff got better or worse. The charts in the README show the runs with 0.1.6.
+**Limits:** the Contextcrew runs were made hours after those of the other ways, which ran once. The first try of the ten runs with Codex stopped because its workspace was out of credits, and the second because a temporary folder had been cleared. Neither got as far as a handoff.
+
+## E32. What the app uses while agents work (30 Dec)
+
+**Question:** a 15-minute recording of 0.1.6 showed 6% of a processor core on average, with bursts of up to 44%. Where does that come from?
+**Setup:** the Sessions tab in a test window, on a copy of 692 real sessions, with made-up agents writing next to it for 20 seconds. Both versions ran at the same time. The numbers are averages over those 20 seconds. The recording of 0.1.6 did not say whether the window was open, so the [new script](scripts/background.swift) does.
+
+| Sessions tab open, percent of one core | 0.1.6 | 0.1.7 |
+| --- | ---: | ---: |
+| Nothing happens | about 0 | about 0 |
+| A new session every 3 seconds | 9 | 4 |
+| Four Codex subagents write to 20 MB transcripts | 242 | 8 |
+| Reading along with one Codex subagent, 14 MB | 77 | 2 |
+| Reading along with one Claude Code subagent, 8 MB | 78 | 11 |
+
+With the four subagents, 0.1.7 needs 69% in the first two seconds, to read the transcripts once, and then 1%.
+
+**Why:** for every new line, 0.1.6 looked for the start of the turn again, through up to 16 MB, and scanned all sessions whenever one was added. 0.1.7 reads only what was added, scans at most every 5 seconds, and waits longer between reads of a conversation that takes longer to read. In 0.1.5 the tab did not follow subagents and used almost nothing.
+**Also fixed by this:** in a very long turn, Contextcrew lost sight of the start and no longer knew that the agent was working. Replaying 150 real Codex transcripts in steps, the two versions disagreed in 5, each time because 0.1.7 still saw the running turn.
+**In the background:** the installed 0.1.7 with its window closed used 0.17 s of processor time in 7 minutes while an agent was at work, which is 0.04% of one core, and at most 32 MB of memory ([recording](data/background.csv)). An older recording over 80 minutes came to 0.4% and 41 MB, without noting whether the window was open.
+**Limits:** one Mac, one run each, and the load is made up. An open window during the first recording is the likely cause of its bursts, not a proven one. The 0.1% and 28 MB in E30 are from one quiet minute.

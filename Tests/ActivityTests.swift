@@ -115,6 +115,32 @@ enum ActivityTests {
         try rollout(event("task_complete") + "{\"type\":\"response_item\",\"text\":\""
                     + String(repeating: "x", count: SessionActivity.firstWindow * 3) + "\"}\n")
         precondition(read(codex) == .idle, "one record larger than the first window")
+
+        // A long turn is not read again for each new line.
+        let start = event("task_started")
+        try rollout(start + filler)
+        precondition(read(codex) == .running)
+        let growing = try FileHandle(forUpdating: codex.file)
+        defer { try? growing.close() }
+        func add(_ text: String) throws { try growing.seekToEnd(); try growing.write(contentsOf: Data(text.utf8)) }
+        try growing.write(contentsOf: Data(String(repeating: "x", count: start.utf8.count - 1).utf8))
+        try add(filler)
+        precondition(read(codex) == .running, "only what is new is read")
+        let end = event("task_complete")
+        try add(String(end.prefix(30)))
+        precondition(read(codex) == .running, "half of the last line")
+        try add(String(end.dropFirst(30)))
+        precondition(read(codex) == .idle, "the rest of it")
+        try add(start.trimmingCharacters(in: .newlines))
+        precondition(read(codex) == .running, "a line without its end yet")
+        try add("\n" + filler)
+        precondition(read(codex) == .running)
+        try growing.truncate(atOffset: 0)
+        try add(filler)
+        precondition(read(codex) == .unknown, "a shorter file is read anew")
+        try growing.truncate(atOffset: 0)
+        try add(end + String(repeating: "{}\n", count: filler.utf8.count))
+        precondition(read(codex) == .idle, "other text in the same file is read anew")
     }
 
     @MainActor private static func liveUpdates(at root: URL) throws {
@@ -150,6 +176,19 @@ enum ActivityTests {
         try Data((message + "\n").utf8).write(to: worker.file, options: .atomic)
         try transcript.update(worker)
         precondition(transcript.messages.map(\.text) == ["first"])
+
+        // Writes during a read are not lost, and the last one is shown.
+        let reader = SubagentReader(), adding = try FileHandle(forWritingTo: worker.file)
+        defer { try? adding.close() }
+        try adding.seekToEnd()
+        for _ in 0..<20 {
+            try adding.write(contentsOf: Data((message + "\n").utf8))
+            reader.update(worker)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.001))
+        }
+        let deadline = Date().addingTimeInterval(5)
+        while reader.transcript?.messages.count != 21 && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+        precondition(reader.transcript?.messages.count == 21 && reader.problem == nil)
     }
 
     @MainActor private static func queue(at root: URL) throws {

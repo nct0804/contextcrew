@@ -164,7 +164,9 @@ struct SessionsView: View, Equatable {
                     updates.reconcile()
                 }
             }
-            defer { fallback.cancel() }
+            // A scan looks at every session, and an agent can start many in a row.
+            var scanned = Date.distantPast, later: Task<Void, Error>?
+            defer { fallback.cancel(); later?.cancel() }
             updates.reconcile()
             for await batch in updates.batches {
                 guard !Task.isCancelled else { return }
@@ -182,10 +184,23 @@ struct SessionsView: View, Equatable {
                             || UUID(uuidString: file.deletingPathExtension().lastPathComponent) != nil)
                             && !sessions.contains { $0.file.path == path }
                     }) else { continue }
+                    let wait = Self.scanInterval - Date().timeIntervalSince(scanned)
+                    if wait > 0 {
+                        if later == nil {
+                            later = Task {
+                                try await Task.sleep(for: .seconds(wait))
+                                updates.reconcile()
+                            }
+                        }
+                        continue
+                    }
                 }
+                later?.cancel()
+                later = nil
                 let scan = scan(.utility)
                 let reading = await withTaskCancellationHandler { await scan.value } onCancel: { scan.cancel() }
                 guard !Task.isCancelled else { return }
+                scanned = Date()
                 result = reading
                 tasks.reconcile(with: reading.sessions)
                 await queue.refresh(reading.sessions)
@@ -193,6 +208,8 @@ struct SessionsView: View, Equatable {
             }
         }
     }
+
+    private static let scanInterval: TimeInterval = 5
 
     // Bound the file descriptor count even when the store holds years of history.
     private var watchedFiles: [URL] {
@@ -702,16 +719,15 @@ private struct SubagentMessages: View {
     let session: LocalSession
     let revision: Int
     private struct Update: Equatable { let modified: Date; let revision: Int }
-    @State private var transcript: SubagentTranscript?
-    @State private var problem: String?
+    @StateObject private var reader = SubagentReader()
 
     var body: some View {
         MarginScroll {
             LazyVStack(alignment: .leading, spacing: 12) {
                 Text(session.home.client.agentName + " · Subagent · Read only").font(.caption).foregroundStyle(.secondary)
-                if let problem {
+                if let problem = reader.problem {
                     Text(problem)
-                } else if let transcript {
+                } else if let transcript = reader.transcript {
                     let messages = transcript.messages
                     if messages.isEmpty { Text("No messages recorded yet.") }
                     ForEach(messages.indices, id: \.self) { index in
@@ -726,21 +742,7 @@ private struct SubagentMessages: View {
             }
         }
         .frame(height: Look.listHeight)
-        .task(id: Update(modified: session.updated, revision: revision)) {
-            let session = session, previous = transcript
-            let read = await Task.detached(priority: .utility) {
-                Result {
-                    var next = previous ?? SubagentTranscript()
-                    try next.update(session)
-                    return next
-                }
-            }.value
-            guard !Task.isCancelled else { return }
-            switch read {
-            case .success(let next): transcript = next; problem = nil
-            case .failure(let error): problem = error.localizedDescription
-            }
-        }
+        .task(id: Update(modified: session.updated, revision: revision)) { reader.update(session) }
     }
 }
 

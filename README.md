@@ -68,7 +68,7 @@ Thinking about a second plan? Read [what providers allow](#am-i-allowed) first. 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/charts/sessions-dark.png">
-  <img src="docs/charts/sessions-light.png" width="100%" alt="The Sessions tab with sample data. Two conversations are marked as running, one in Claude Code and one in Codex, and each project names the agents at work in it. Each conversation has a Continue button and a button that opens it in the other agent. Two conversations about the same task show that they are linked.">
+  <img src="docs/charts/sessions-light.png" width="100%" alt="The Sessions tab with sample data. A Claude Code conversation and a Codex subagent are marked as running, and each project names the agents at work in it. Each conversation has a Continue button and a button that opens it in the other agent. The subagent has an Open button. Two conversations about the same task show that they are linked.">
 </picture>
 
 1. **You click.** Contextcrew reads the conversation from your Mac. The original is never changed.
@@ -92,7 +92,7 @@ Conversations you hand over stay linked, numbered from the original to the lates
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/charts/results-dark.svg">
-  <img src="docs/charts/results-light.svg" width="100%" alt="Against keeping a HANDOFF.md, median of 15 runs: 29 seconds there and back instead of 58, 1,313 tokens written instead of 3,631, 138,050 tokens read from the cache instead of 271,093, 9,207 read anew instead of 11,957.">
+  <img src="docs/charts/results-light.svg" width="100%" alt="Against keeping a HANDOFF.md, median of 15 runs: 24 seconds there and back instead of 58, 1,043 tokens written instead of 3,631, 114,046 tokens read from the cache instead of 271,093, 11,322 read anew instead of 11,957.">
 </picture>
 
 ## Switch accounts
@@ -146,20 +146,25 @@ Handing work over is easy to claim and hard to check. So we asked the next agent
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/charts/effort-dark.svg">
-  <img src="docs/charts/effort-light.svg" width="100%" alt="Medians for Contextcrew, HANDOFF.md, GitHub issue and pasted summary. Seconds for a handoff and back: 29, 58, 64, 42. Tokens the agents wrote: 1,313, 3,631, 4,517, 2,678. Tokens read from the cache: 138,050, 271,093, 402,101, 146,833. Tokens read anew: 9,207, 11,957, 14,594, 8,532.">
+  <img src="docs/charts/effort-light.svg" width="100%" alt="Medians for Contextcrew, HANDOFF.md, GitHub issue and pasted summary. Seconds for a handoff and back: 24, 58, 64, 42. Tokens the agents wrote: 1,043, 3,631, 4,517, 2,678. Tokens read from the cache: 114,046, 271,093, 402,101, 146,833. Tokens read anew: 11,322, 11,957, 14,594, 8,532.">
 </picture>
 
-Each run moved a small task between Claude Code and Codex, or between two Claude Code conversations, and back. Half of the facts were only in the output of commands, which the next agent looks up. The tests allowed that lookup in advance. Claude Code otherwise asks you first, and if you decline, the agent knows only what was said. The issue was a local stand-in. [How it was measured](benchmarks/EXPERIMENTS.md#e27-contextcrew-against-the-common-handoffs-30-dec). The runs used version 0.1.5. Version 0.1.6 passes on the same text for such tasks, and [five new runs](benchmarks/EXPERIMENTS.md#e31-the-same-handoffs-with-016-30-dec) were complete too.
+Each run moved a small task between Claude Code and Codex, or between two Claude Code conversations, and back. Half of the facts were only in the output of commands, which the next agent looks up. The tests allowed that lookup in advance. Claude Code otherwise asks you first, and if you decline, the agent knows only what was said. The issue was a local stand-in. [How it was measured](benchmarks/EXPERIMENTS.md#e27-contextcrew-against-the-common-handoffs-30-dec). The Contextcrew runs are [from version 0.1.6](benchmarks/EXPERIMENTS.md#e31-the-same-handoffs-with-016-30-dec), made later the same day. The handoff has not changed since.
 
 A longer task in the two desktop apps, with one handoff, seven window changes and both agents stopped once, ended with [every fact right](benchmarks/EXPERIMENTS.md#e29-one-handoff-in-the-two-desktop-apps-30-dec).
 
 ### In the background
 
-With its window closed, Contextcrew used about 0.4% of one processor core and 41 MB of memory over 80 minutes in which agents were at work on our Mac ([how it was measured](benchmarks/EXPERIMENTS.md#e31-the-same-handoffs-with-016-30-dec)).
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/charts/quiet-dark.svg">
+  <img src="docs/charts/quiet-light.svg" width="100%" alt="One processor core drawn as 1,000 squares, one of them filled. With its window closed, Contextcrew used 0.04% of one core and at most 32 MB of memory over 7 minutes.">
+</picture>
+
+With **Sessions** open, it does more while agents write: 2 to 11% of one core in [our tests with made-up load](benchmarks/EXPERIMENTS.md#e32-what-the-app-uses-while-agents-work-30-dec).
 
 **What these numbers don’t show.** The tests ran on one Mac, with small tasks, so read them as direction rather than statistics. For a short task with a good summary at hand, pasting that summary is still the most compact way.
 
-The [benchmark report](benchmarks/README.md) has all 31 experiments, including the ones that failed, with the measurements and the scripts behind them.
+The [benchmark report](benchmarks/README.md) has all 32 experiments, including the ones that failed, with the measurements and the scripts behind them.
 
 ## Install
 

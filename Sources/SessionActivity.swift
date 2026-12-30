@@ -1,5 +1,6 @@
 import AppKit
 import Darwin
+import os
 
 // Whether the agent is in the middle of a turn. Unknown never blocks the user.
 enum SessionActivity: Equatable, Sendable {
@@ -18,7 +19,7 @@ enum SessionActivity: Equatable, Sendable {
         defer { try? transcript.handle.close() }
         switch session.home.client {
         case .claude: return claude(session, fallback: claudeDefault)
-        case .codex: return codex(transcript, now: now, alive: codexAlive)
+        case .codex: return codex(transcript, at: session.file, now: now, alive: codexAlive)
         }
     }
 
@@ -111,29 +112,71 @@ enum SessionActivity: Equatable, Sendable {
     static let firstWindow = 64 * 1_024
     private static let windowLimit = 8 * 1_024 * 1_024
 
-    private static func codex(_ file: OpenFile, now: Date, alive: () -> Bool) -> Self {
-        var window = firstWindow
-        while true {
-            let offset = max(0, file.size - window)
-            guard (try? file.handle.seek(toOffset: UInt64(offset))) != nil,
-                  let data = try? file.handle.read(upToCount: min(window, file.size)) else { return .unknown }
-            var lines = data.split(separator: 10)
-            if offset > 0, !lines.isEmpty { lines.removeFirst() }
-            for line in lines.reversed() {
-                // Cheap byte check first; most records are conversation text we never decode.
-                guard line.range(of: Data("\"event_msg\"".utf8)) != nil,
-                      let record = try? JSONDecoder().decode(CodexRecord.self, from: Data(line)),
-                      record.type == "event_msg" else { continue }
-                switch record.payload?.type {
-                case "task_complete", "turn_aborted": return .idle
-                case "task_started":
-                    return now.timeIntervalSince(file.modified) < codexStaleAfter && alive() ? .running : .unknown
-                default: continue
-                }
-            }
-            if offset == 0 || window >= windowLimit { return .unknown }
-            window *= 4
+    // What a rollout said up to its last whole line. A turn only adds lines, often several a second, and its start can be
+    // megabytes back. So the next look continues here, as long as the text just before this place is still the same.
+    private struct Known {
+        let inode: ino_t
+        let end: Int
+        let tail: Data
+        let isRunning: Bool?
+    }
+    private static let known = OSAllocatedUnfairLock(initialState: [URL: Known]())
+
+    private static func codex(_ file: OpenFile, at url: URL, now: Date, alive: () -> Bool) -> Self {
+        func bytes(from start: Int, to end: Int) -> Data? {
+            guard (try? file.handle.seek(toOffset: UInt64(start))) != nil,
+                  let data = try? file.handle.read(upToCount: end - start) else { return start == end ? Data() : nil }
+            return data
         }
+        let before = known.withLock { $0[url] }
+        var state: Bool?, recent = Data()
+        if let before, before.inode == file.inode, before.end <= file.size, file.size - before.end <= windowLimit,
+           bytes(from: before.end - before.tail.count, to: before.end) == before.tail,
+           let added = bytes(from: before.end, to: file.size) {
+            recent = before.tail + added
+            state = lastTurn(in: added) ?? before.isRunning
+            remember(before.isRunning, added)
+        } else {
+            var window = firstWindow
+            while true {
+                let offset = max(0, file.size - window)
+                guard var data = bytes(from: offset, to: file.size) else { return .unknown }
+                if offset > 0 { data = data.firstIndex(of: 10).map { data[($0 + 1)...] } ?? Data() }
+                recent = data
+                state = lastTurn(in: data)
+                if state != nil || offset == 0 || window >= windowLimit { break }
+                window *= 4
+            }
+            remember(nil, recent)
+        }
+        // The last line can still be on its way, so it is not kept.
+        func remember(_ earlier: Bool?, _ added: Data) {
+            let whole = added.lastIndex(of: 10).map { added[...$0] } ?? Data()
+            let rest = added.count - whole.count, tail = Data(recent.dropLast(rest).suffix(64))
+            let next = Known(inode: file.inode, end: file.size - rest, tail: tail, isRunning: lastTurn(in: whole) ?? earlier)
+            known.withLock {
+                if $0.count >= 1_000 { $0 = [:] }
+                $0[url] = next
+            }
+        }
+        guard let state else { return .unknown }
+        return !state ? .idle : now.timeIntervalSince(file.modified) < codexStaleAfter && alive() ? .running : .unknown
+    }
+
+    // Whether the last turn named here is still open. Nil if none is.
+    private static func lastTurn(in data: Data) -> Bool? {
+        for line in data.split(separator: 10).reversed() {
+            // Cheap byte check first; most records are conversation text we never decode.
+            guard line.range(of: Data("\"event_msg\"".utf8)) != nil,
+                  let record = try? JSONDecoder().decode(CodexRecord.self, from: Data(line)),
+                  record.type == "event_msg" else { continue }
+            switch record.payload?.type {
+            case "task_complete", "turn_aborted": return false
+            case "task_started": return true
+            default: continue
+            }
+        }
+        return nil
     }
 
     private static func codexProcessAlive() -> Bool {
@@ -155,6 +198,7 @@ enum SessionActivity: Equatable, Sendable {
 
     private struct OpenFile {
         let handle: FileHandle
+        let inode: ino_t
         let size: Int
         let modified: Date
     }
@@ -165,7 +209,7 @@ enum SessionActivity: Equatable, Sendable {
         let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
         var info = stat()
         guard fstat(fd, &info) == 0, info.st_uid == getuid(), (info.st_mode & S_IFMT) == S_IFREG else { return nil }
-        return OpenFile(handle: handle, size: Int(info.st_size),
+        return OpenFile(handle: handle, inode: info.st_ino, size: Int(info.st_size),
                         modified: Date(timeIntervalSince1970: TimeInterval(info.st_mtimespec.tv_sec)))
     }
 }

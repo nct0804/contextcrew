@@ -154,7 +154,8 @@ WAYS = (("Contextcrew", "you just type", "crewwork"), ("HANDOFF.md", "a notes fi
 
 
 def handoffs(method):
-    return [r for r in rows("handoff-compare") if r["method"] == method]
+    # The same runs again with the newest version. The other ways do not depend on it.
+    return [r for r in rows("handoff-compare-016" if method == "crewwork" else "handoff-compare") if r["method"] == method]
 
 
 def middle(runs, key):
@@ -163,7 +164,7 @@ def middle(runs, key):
 
 def results(f):
     ours, notes = handoffs("crewwork"), handoffs("notes")
-    f.title("Half the time. A third of the writing.", "Against keeping a HANDOFF.md.")
+    f.title("Under half the time. A third of the writing.", "Against keeping a HANDOFF.md.")
     x, w = 250, 560
     f.rect(x, 107, 12, 12, "main", 2)
     f.mono(x + 20, 118, "Contextcrew")
@@ -179,10 +180,10 @@ def results(f):
         f.bar(x, y + 8, w, 24, "track")
         f.bar(x, y + 8, w * mine / other, 24, "main")
         f.text(x + w * mine / other - 12, y + 25.5, shown.format(mine), 15, "page", 600, "end")
-        f.mono(x + w - 12, y + 25, shown.format(other), 13, anchor="end")
+        f.mono(x + w + 10, y + 25, shown.format(other), 13)
         f.text(W, y + 30, f"{100 * (mine / other - 1):.0f}%".replace("-", "\u2212"), 30, weight=600, anchor="end", spacing=-1)
         y += 62
-    f.note(y + 6, "Method.", ["Median of 15 runs each, on one Mac. Every bar is a share of what the notes file took.", "Data: handoff-compare.csv"])
+    f.note(y + 6, "Method.", ["Median of 15 runs each, on one Mac. Every bar is a share of what the notes file took.", "Data: handoff-compare.csv, handoff-compare-016.csv"])
     f.save("results")
 
 
@@ -461,7 +462,7 @@ def compared(f):
     f.mono(40, y + 6, "one run, complete")
     f.mono(x0 + 54, y + 6, "one run with facts missing, and how many of 16")
     f.note(y + 28, "Method.", ["The same task, models and questions for each way. The agents were allowed to run the lookup, which Claude Code",
-                               "otherwise asks about. One Mac, small tasks. Data: handoff-compare.csv"])
+                               "otherwise asks about. One Mac, small tasks. Data: handoff-compare.csv, handoff-compare-016.csv"])
     f.save("compared")
 
 
@@ -480,13 +481,31 @@ def effort(f):
             f.bar(x + 118, top, width, 20, "main" if k == "crewwork" else "other")
             f.mono(x + 118 + width + 10, top + 15, shown.format(values[k]), 14, "ink", 600 if values[k] == best else 400)
         y += i % 2 * 196
-    f.note(y - 14, "Method.", ["Median of the same 15 runs each. Shorter is better. The lowest number of each group is bold.", "Data: handoff-compare.csv"])
+    f.note(y - 14, "Method.", ["Median of the same 15 runs each. Shorter is better. The lowest number of each group is bold.", "Data: handoff-compare.csv, handoff-compare-016.csv"])
     f.save("effort")
+
+
+def quiet(f):
+    data = rows("background")
+    span, used = (float(data[-1][k]) - float(data[0][k]) for k in ("seconds", "cpu_seconds"))
+    assert all(r["window"] == "closed" for r in data)
+    part = used / span * 1000
+    filled = max(1, round(part))
+    f.title("Quiet in the menu bar.", "Less than a thousandth of one processor core." if part < 1 else f"{filled} thousandths of one processor core.")
+    cell, y0 = 7, 136
+    f.mono(0, 118, "One core. Each square is a thousandth of its time")
+    for i in range(1000):
+        f.rect(i // 10 * cell, y0 + i % 10 * cell, cell - 2, cell - 2, "main" if i < filled else "track", 1)
+    f.add(f'<path d="M732 106v{y0 + 10 * cell - 108}" stroke="{f.t["line"]}"/>')
+    f.mono(766, 118, "Memory, at most")
+    f.text(766, 176, f"{max(float(r['memory_mb']) for r in data):.0f} MB", 46, weight=600, spacing=-1.8)
+    f.note(y0 + 10 * cell + 24, "Method.", [f"The installed app for {span / 60:.0f} minutes with its window closed, while an agent was at work: {used:.2f} s of", "processor time. One Mac, one recording. Data: background.csv"])
+    f.save("quiet")
 
 
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
-    for draw in (sessions, accounts, results, flow, switch, relay, memory, cost, idle, price, away, returning, again, compared, effort):
+    for draw in (sessions, accounts, results, flow, switch, relay, memory, cost, idle, price, away, returning, again, compared, effort, quiet):
         for theme in THEMES:
             draw(Figure(theme))
     print("Wrote", OUT.relative_to(ROOT))
