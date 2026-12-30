@@ -9,8 +9,8 @@ struct Step {
     let output: String
 
     // One line for the list. A step that failed also says how, because that is what others would repeat.
-    func line(_ number: Int) -> String {
-        "[\(number)] " + Self.short(what, 300) + (failed ? " → failed: " + Self.ending(output, 200) : "")
+    func line(_ number: Int, withOutput: Bool = false) -> String {
+        "[\(number)] " + Self.short(what, 300) + (failed ? " → failed" + (withOutput ? "" : ": " + Self.ending(output, 200)) : "")
     }
 
     // Most of a long output repeats itself, and it would stay in the conversation. What stands out is kept: of lines that
@@ -30,7 +30,7 @@ struct Step {
         addSimilar()
         let text = kept.joined(separator: "\n")
         let short = text.count > 4_000 ? text.prefix(1_000) + "\n[… \(text.count - 3_000) characters]\n" + text.suffix(2_000) : text[...]
-        return short.count < output.count ? short + "\n[… marks what was left out. Add a word instead of the number to print every line that has it.]" : output
+        return short.count < output.count ? String(short) : output
     }
 
     private static func short(_ text: String, _ limit: Int) -> String {

@@ -543,22 +543,28 @@ enum Return {
             let shown = steps.indices.map { $0 + 1 }.filter(wanted.contains).map(full)
             return shown.isEmpty ? nil : shown.joined(separator: "\n\n") + "\n"
         }
-        // The latest ones matter most. A word still finds the others.
-        let earlier = everything ? 0 : max(0, steps.count - 100)
+        // Every further call makes the agent read its whole conversation again, so the first one also brings the output, up to
+        // what both agents show of a command. The latest steps matter most. A word still finds the others.
+        let messages = merged(said), earlier = everything ? 0 : max(0, steps.count - 100)
+        var room = min(12_000, 28_000 - messages.reduce(0) { $0 + $1.text.count }), lines: [Int: String] = [:]
+        for number in (earlier..<steps.count).reversed().map({ $0 + 1 }) {
+            let step = steps[number - 1], output = step.output.isEmpty ? "" : "\n" + step.brief
+            let fits = !everything && output.count <= room
+            if fits { room -= output.count }
+            lines[number] = everything ? full(number) : fits ? step.line(number, withOutput: true) + output : step.line(number)
+        }
         var text: [String] = [], next = 0
         func addSteps(until time: Int64) {
-            var lines: [String] = []
-            while next < steps.count, steps[next].time <= time { next += 1; if next > earlier { lines.append(everything ? full(next) : steps[next - 1].line(next)) } }
-            if !lines.isEmpty { text.append(lines.joined(separator: "\n")) }
+            while next < steps.count, steps[next].time <= time { next += 1; if let line = lines[next] { text.append(line) } }
         }
-        for message in merged(said) {
+        for message in messages {
             addSteps(until: message.time)
             text.append((message.role == "user" ? "User" : message.source.client.agentName) + ": " + message.text)
         }
         addSteps(until: .max)
         guard !text.isEmpty else { return nil }
         if !steps.isEmpty, !everything {
-            text.insert("[A number marks something the agent ran or changed. Add its number to the end of this command to print the output, or a word to print only the lines that have it, such as error.\(earlier > 0 ? " The first \(earlier) are not listed." : "")]", at: 0)
+            text.insert("[A number marks something the agent ran or changed, with its output if there was room. […] marks what was left out. Add words to the end of this command to print every line that has one of them, a number for that output, or the word output for everything.\(earlier > 0 ? " The first \(earlier) are not listed." : "")]", at: 0)
         }
         return text.joined(separator: "\n\n") + "\n"
     }

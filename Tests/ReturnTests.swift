@@ -227,7 +227,7 @@ enum ReturnTests {
         let note = try w.send("Go on", in: b, task)
         precondition(note.contains("It failed.") && !note.contains("make test") && note.contains("commands run there"), note)
         let list = Return.read(parts(note), tasks: tasks, homes: w.homes) ?? ""
-        precondition(list.contains("[1] Bash: make test → failed: …") && list.contains("E-77 at the end") && !list.contains("[2]") && !list.contains("SEEN"), list)
+        precondition(list.contains("[1] Bash: make test → failed\nfine fine") && list.contains("E-77 at the end") && !list.contains("[2]") && !list.contains("SEEN"), list)
         let position = { (text: String) in list.range(of: text)!.lowerBound }
         precondition(position("Run the tests") < position("make test") && position("make test") < position("It failed."), list)
         let full = Return.read(parts(note) + ["1"], tasks: tasks, homes: w.homes) ?? ""
@@ -243,7 +243,7 @@ enum ReturnTests {
                    item(["type": "FileChange", "id": "c2", "status": "completed", "changes": ["/x/shop.py": ["type": "update", "unified_diff": "+basket"]]])], to: w.file(b))
         try w.say("assistant", "Built", in: b)
         let back = try w.send("And?", in: a, task), other = Return.read(parts(back), tasks: tasks, homes: w.homes) ?? ""
-        precondition(other.contains("[1] Shell: swift build → failed: Exit code 65 no such module\n[2] Edit: /x/shop.py") && !other.contains("+basket"), other)
+        precondition(other.contains("[1] Shell: swift build → failed\nExit code 65\nno such module\n\n[2] Edit: /x/shop.py\n/x/shop.py\n+basket"), other)
         precondition(Return.read(parts(back) + ["output"], tasks: tasks, homes: w.homes)?.contains("+basket") == true)
         let log = (0..<900).map { "line \($0) \($0 == 450 ? "needle" : "ok")" }.joined(separator: "\n")
         try w.add([item(["type": "CommandExecution", "id": "c3", "command": ["/bin/zsh", "-lc", "cat log"], "exit_code": 0, "aggregated_output": log])], to: w.file(b))
@@ -252,6 +252,13 @@ enum ReturnTests {
         let cut = Return.read(long + ["1"], tasks: tasks, homes: w.homes) ?? "", whole = Return.read(long + ["1", "output"], tasks: tasks, homes: w.homes) ?? ""
         precondition(cut.contains("line 0 ok\nline 1 ok\nline 2 ok\n[… 447 similar lines]\nline 450 needle\n[… 449 similar lines]") && whole.contains(log), cut)
         precondition(Return.read(long + ["needle"], tasks: tasks, homes: w.homes) == "[1]: line 450 needle\n")
+        // What does not fit is one line, and the latest goes first.
+        let big = (0..<300).map { i in "word" + String(repeating: "a", count: i + 1) }.joined(separator: "\n")
+        try w.add((0..<130).map { item(["type": "CommandExecution", "id": "m\($0)", "command": ["/bin/zsh", "-lc", "job \($0)"], "exit_code": $0 == 40 ? 1 : 0, "aggregated_output": big]) }, to: w.file(b))
+        try w.say("assistant", "Many", in: b)
+        let many = Return.read(parts(try w.send("Then?", in: a, task)), tasks: tasks, homes: w.homes) ?? ""
+        precondition(many.count < 28_000 && many.contains("[130] Shell: job 129\nword") && many.contains("[41] Shell: job 40 → failed: …") && many.contains("The first 30 are not listed.")
+                     && !many.contains("[30] ") && many.contains("[31] "), "\(many.count) " + many.prefix(600))
         // Without commands or edits, the note has nothing to add.
         try w.say("user", "Only words", in: b)
         try check(!w.send("Fine", in: a, task).contains("' read "))
