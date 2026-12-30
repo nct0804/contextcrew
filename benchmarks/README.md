@@ -25,10 +25,14 @@ This feature is new in version 0.1.5.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../docs/charts/compared-dark.svg">
-  <img src="../docs/charts/compared-light.svg" width="100%" alt="Facts the other agent knew, of 240: Contextcrew now 240, before 137, a notes file 232, an issue 224, a pasted summary 221. Median time per handoff and back: 29, 28, 58, 64 and 42 seconds.">
+  <img src="../docs/charts/compared-light.svg" width="100%" alt="Facts the other agent knew, of 240: Contextcrew 240, a notes file 232, an issue 224, a pasted summary 221. Median time per handoff and back: 29, 28, 58, 64 and 42 seconds.">
 </picture>
 
 Half of the facts asked for were only in the output of commands, which the agent now looks up when it needs them. Claude Code asks you before it does. A pasted summary still used fewer tokens that are not in the cache. Over six rounds, all ways knew everything, and Contextcrew took 25 to 40% less time ([E27](EXPERIMENTS.md)). If you stop one agent before it says what it did, the other one can still look that up: 8 of 8 runs ([E28](EXPERIMENTS.md)). The same held in the two desktop apps on a longer task ([E29](EXPERIMENTS.md#e29-one-handoff-in-the-two-desktop-apps-30-dec)).
+
+### And over many switches?
+
+[A replay of seven ways to hand over](workflows.md) counts the text delivered in 32 switches: 4,456 tokens with Contextcrew, 9,656 for rereading a growing `HANDOFF.md`, and only 552 for a new short note each time, which someone has to write. [Real Claude and Codex runs](live-qv72.md) add time, cache use and a small coding task. Both were made on 29 December, before 0.1.5.
 
 ### Does going back use fewer tokens?
 
