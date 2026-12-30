@@ -40,7 +40,8 @@ struct Step {
         func addWord() {
             defer { word.removeAll(keepingCapacity: true) }
             guard word.contains(where: isDigit) else { shape += word; return }
-            if word.allSatisfy({ isDigit($0) || 97...102 ~= $0 | 32 }) { shape.append(35); return }
+            // Short words in capitals, such as BAD4, are no IDs.
+            if word.allSatisfy({ isDigit($0) || 97...102 ~= (word.count < 8 ? $0 : $0 | 32) }) { shape.append(35); return }
             for byte in word where !isDigit(byte) || shape.last != 35 { shape.append(isDigit(byte) ? 35 : byte) }
         }
         for byte in line.utf8 {

@@ -414,7 +414,7 @@ struct HandoffPrompt {
         text.hasSuffix(gapMark) ? text : text + gapMark
     }
 
-    private static func excerpt(_ text: String, limit: Int, gap: Bool, end: Bool = false) -> String {
+    static func excerpt(_ text: String, limit: Int, gap: Bool, end: Bool = false) -> String {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         // An excerpt received from an earlier handoff may already end in the mark.
         let marked = text.hasSuffix(gapMark)

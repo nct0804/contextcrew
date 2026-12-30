@@ -29,8 +29,8 @@ struct HandoffContent {
         while start > 0, size(messages[start - 1].text) <= room { start -= 1; room -= size(messages[start].text) }
         if start == messages.count, let last = messages.last, last.role != "image" {
             // The latest message alone is too long, so only its middle goes.
-            let half = room / 2 - 10, units = last.text.utf16
-            let cut = String(decoding: units.prefix(half), as: UTF16.self) + "\n\n[…]\n\n" + String(decoding: units.suffix(half), as: UTF16.self)
+            let half = room / 2 - 10
+            let cut = HandoffPrompt.excerpt(last.text, limit: half, gap: false) + "\n\n" + HandoffPrompt.excerpt(last.text, limit: half, gap: false, end: true)
             return HandoffContent(folder: folder, title: title, request: request, messages: messages.dropLast() + [(last.role, cut)],
                                   worktreeRemoved: worktreeRemoved, branch: branch, source: source, lookup: lookup).fitted
         }

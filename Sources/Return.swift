@@ -228,7 +228,12 @@ enum Return {
         let ref = SessionRef(session)
         var said: [Message] = [], first = 0, liveStart = 0
         func add(_ role: String, _ text: String, _ time: Int64?) {
-            guard let time, !byTime || time > since, time <= until, !text.isEmpty, whole || role != "summary" else { return }
+            guard let time, !byTime || time > since, !text.isEmpty, whole || role != "summary" else { return }
+            guard time <= until else {
+                // It still ends the turn before it.
+                if role == "user" { liveStart = said.count }
+                return
+            }
             // Within a turn, every reply but the last is a progress update.
             if role == "assistant", said.count > liveStart, said.last?.role == "assistant" { said.removeLast() }
             said.append(Message(role: role, text: text, time: time, source: ref))
@@ -264,14 +269,9 @@ enum Return {
             add(all[index].role, text ?? all[index].text, milliseconds(times[index]))
         }
         let worked = Step.isIn(lines), end = said.last?.time ?? since
-        var goesOn = false
-        if worked {
-            for line in lines.reversed() {
-                guard let time = (Transcript.record(line)?["timestamp"] as? String).flatMap(milliseconds) else { continue }
-                if Step.isIn([line]) { goesOn = time > end; break }
-                if time <= end { break }
-            }
-        }
+        // Most turns end with a message, so only the last line that could be a step decides whether to look closer.
+        let latest = worked ? lines.last { Step.isIn([$0]) }.flatMap { (Transcript.record($0)?["timestamp"] as? String).flatMap(milliseconds) } : nil
+        let goesOn = try latest.map { $0 > end } == true && !Step.all(in: session, from: end, to: .max, time: milliseconds).isEmpty
         return (said, byTime, worked, goesOn)
     }
 
@@ -292,7 +292,8 @@ enum Return {
 
     // The last part a session has of each of the others, and so how far it knows them. Going back also takes back what was
     // added since, and then it is due again.
-    private static func received(_ session: LocalSession, _ opening: Opening) -> [SessionRef: Reference] {
+    // Open: since when it was told that something was done there without a message.
+    private static func received(_ session: LocalSession, _ opening: Opening) -> (parts: [SessionRef: Reference], open: [SessionRef: Int64]) {
         var found: [Reference] = []
         let boundary = Array((session.home.client == .claude ? #""compact_boundary""# : #""compacted""#).utf8)
         try? Transcript.backwards(session) { line, _ in
@@ -304,9 +305,10 @@ enum Return {
             found += references(in: line, client: session.home.client).reversed()
             return true
         }
-        return found.reversed().reduce(into: [:]) { known, part in
+        return found.reversed().reduce(into: ([:], [:])) { known, part in
+            if part.to == .max { known.open[part.source] = part.from; return }
             // A part that does not follow the one before it leaves a gap. Then all of it is sent again.
-            if part.from == known[part.source]?.to ?? opening.knows(part.source) { known[part.source] = part }
+            if part.from == known.parts[part.source]?.to ?? opening.knows(part.source) { known.parts[part.source] = part }
         }
     }
 
@@ -343,7 +345,7 @@ enum Return {
             guard line.hasPrefix(mark) else { return nil }
             let parts = line.dropFirst(mark.count).split(separator: ":")
             guard parts.count == 4, let client = Client(rawValue: String(parts[0])), let id = UUID(uuidString: String(parts[1])),
-                  let from = Int64(parts[2]), let to = Int64(parts[3]) else { return nil }
+                  let from = Int64(parts[2]), let to = parts[3] == now ? .max : Int64(parts[3]) else { return nil }
             return Reference(source: SessionRef(client: client, uuid: id), from: from, to: to)
         }
     }
@@ -423,6 +425,8 @@ enum Return {
         var references: [String] = []
         // Where the lookup finds the same and what was done there. After going back, a reference starts at a place that is gone.
         var lookups: [String] = []
+        // Something was done there after the last message, which may have been passed on before.
+        var isOpen = false
         // Codex compresses old conversations in a way only Codex can read.
         var unreadable: [SessionRef] = []
         var rewound = false
@@ -435,7 +439,7 @@ enum Return {
                      inheritedOpening: LocalSession? = nil) -> News {
         let ref = SessionRef(session), opened = opening(inheritedOpening ?? session)
         // A session made by a handoff knows what was said until then. Nothing was said elsewhere before the first one.
-        let seen = inheritedOpening == nil ? received(session, opened) : [:]
+        let (seen, open) = inheritedOpening == nil ? received(session, opened) : ([:], [:])
         var news = News(), lists: [[Message]] = [], openings = [ref: opened.record]
         for other in task.sessions where other != ref {
             guard let there = locate(other, homes: homes) else { continue }
@@ -475,12 +479,22 @@ enum Return {
                 news.rewound = true
                 if said.isEmpty { cover(to: baseline) }
             }
-            guard let last = said.last else { continue }
+            let id = "\(other.client.rawValue):\(other.uuid.uuidString.lowercased()):"
+            // Work without a message after it has no end yet: the agent there is still at it, or the user stopped it. This is
+            // told once, also when the messages before it are known.
+            guard let last = said.last else {
+                if goesOn, !lost, open[other] != from {
+                    news.isOpen = true
+                    news.lookups.append(id + "\(from):" + now)
+                    news.references.append(mark + id + "\(from):" + now)
+                }
+                continue
+            }
             lists.append(said)
             news.worked = news.worked || worked
             cover(to: last.time)
-            // Work without a message after it has no end yet: the agent there is still at it, or the user stopped it.
-            news.lookups.append("\(other.client.rawValue):\(other.uuid.uuidString.lowercased()):\(start):\(goesOn ? now : String(last.time))")
+            if goesOn { news.references.append(mark + id + "\(last.time):" + now) }
+            news.lookups.append(id + "\(start):" + (goesOn ? now : String(last.time)))
         }
         news.messages = merged(lists)
         return news
@@ -513,7 +527,8 @@ enum Return {
                 : news.worked ? "It leaves out the commands run there, their output and the files changed. When you need to know what was tried or what came out, look it up before you repeat it: \(command)" : nil,
             working ? "The agent there has not finished its work, so its last message may only be an update." : nil,
             news.unreadable.isEmpty ? nil : "A \(sources(news.unreadable)) conversation of this task could not be read, so you may lack messages from there. Tell the user if that matters.",
-            agents.isEmpty ? nil : "Files may have changed since, so read them again before you edit."
+            news.isOpen ? "In a linked conversation of this task, the agent ran or changed something after its last message, and may not have finished. When you need to know what, look it up: \(command)" : nil,
+            agents.isEmpty && !news.isOpen ? nil : "Files may have changed since, so read them again before you edit."
         ]
         let opening = "[" + notices.compactMap { $0 }.joined(separator: " ") + "]"
         let name = agents.contains(" and ") ? "Agent" : agents
@@ -533,12 +548,14 @@ enum Return {
     // that step, and a word only the lines that have it.
     static func read(_ arguments: [String], tasks: URL, homes: [SessionHome], index: ClaudeWorkspace.Index? = nil) -> String? {
         let all = Transcript.read(tasks).map(TaskStore.read) ?? []
-        let linked = all.filter(\.isLinked).reduce(into: Set<SessionRef>()) { found, task in
+        let asked = arguments.flatMap { parseRanges(mark + $0) }.filter { $0.from >= 0 && $0.from <= $0.to }, linked = all.filter(\.isLinked)
+        // A session that no task has can be one the app has not saved yet.
+        let isSaved = asked.allSatisfy { part in linked.contains { $0.sessions.contains(part.source) } }
+        let known = linked.filter { task in !isSaved || asked.contains { task.sessions.contains($0.source) } }.reduce(into: Set<SessionRef>()) { found, task in
             let (task, pending) = current(task, in: index, tasks: all, homes: homes)
             found.formUnion(Set(task.sessions).subtracting(pending))
         }
-        let parts = arguments.flatMap { parseRanges(mark + ($0.hasSuffix(":" + now) ? $0.dropLast(now.count) + String(Int64.max) : $0)) }
-            .filter { linked.contains($0.source) && $0.from >= 0 && $0.from <= $0.to }
+        let parts = asked.filter { known.contains($0.source) }
         var said: [[Message]] = [], steps: [Step] = []
         for part in parts {
             guard let session = locate(part.source, homes: homes) else { continue }
@@ -571,7 +588,7 @@ enum Return {
         }
         // Every further call makes the agent read its whole conversation again, so the first one also brings the output, up to
         // what both agents show of a command. The latest steps matter most. A word still finds the others.
-        let before = arguments.first { $0.hasPrefix("before:") }.flatMap { Int($0.dropFirst(7)) }.map { min(max($0 - 1, 0), steps.count) }
+        let before = arguments.first { $0.hasPrefix("before:") }.flatMap { Int($0.dropFirst(7)) }.map { min(max($0, 1) - 1, steps.count) }
         // An earlier part of the list is only that. The messages came with the first one.
         let messages = before == nil ? merged(said) : [], end = before ?? steps.count, earlier = everything ? 0 : max(0, end - 100)
         var room = min(12_000, 28_000 - messages.reduce(0) { $0 + $1.text.count }), lines: [Int: String] = [:]
@@ -714,6 +731,7 @@ enum Return {
         let count = news.messages.count
         let notes: [String?] = [
             news.rewound ? "Contextcrew withdrew what you took back in the other conversation." : nil,
+            news.isOpen ? "Contextcrew noted that the agent in the other conversation did something after its last message." : nil,
             count == 0 ? nil : "Contextcrew added \(count) new \(count == 1 ? "message" : "messages") from \(sources(news.messages.map(\.source))).",
             news.unreadable.isEmpty ? nil : "Contextcrew couldn’t read a \(sources(news.unreadable)) conversation of this task. Open it there once, and it will be added."
         ]

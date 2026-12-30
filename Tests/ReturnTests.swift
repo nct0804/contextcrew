@@ -321,6 +321,21 @@ enum ReturnTests {
         try w.say("assistant", "Later", in: b)
         precondition(look(closed).contains("Codex: Built") && !look(closed).contains("Later"), look(closed))
 
+        // The message came first, and only then the agent ran something. That is told once, without a message.
+        try w.say("user", "Migrate", in: b)
+        try check(!w.send("Hm", in: a, task).contains("' read "))
+        try w.add([ran(["/bin/zsh", "-lc", "make migrate"], "table locked")], to: w.file(b))
+        let alone = try w.send("Status?", in: a, task)
+        precondition(alone.contains("after its last message") && !alone.contains("Migrate") && look(parts(alone)).contains("Shell: make migrate\ntable locked"), alone)
+        precondition(w.added(a, task).isEmpty, w.added(a, task))
+        try w.say("assistant", "Locked", in: b)
+        try check(w.send("And now?", in: a, task).contains("Codex: Locked"))
+        _ = look(closed + ["before:\(Int.min)"])
+        // Reading is no work, also after the last message.
+        try w.say("assistant", "Read", in: a)
+        try w.add([w.claude("assistant", [["type": "tool_use", "id": "r1", "name": "Read", "input": ["file_path": "/x"]] as [String: Any]], in: a.uuid)], to: w.file(a))
+        try check(!w.send("Go", in: b, task).contains(":now"))
+
         // After going back, the lookup covers what counts now, although it ends before the last note did.
         func use(_ command: String) -> [[String: Any]] { [["type": "tool_use", "id": UUID().uuidString, "name": "Bash", "input": ["command": command]]] }
         try w.add([w.claude("assistant", use("make early"), in: a.uuid)], to: w.file(a))
@@ -333,6 +348,8 @@ enum ReturnTests {
         precondition(back.contains("withdrawn") && look(parts(back)).contains("Bash: make early") && !look(parts(back)).contains("Withdrawn"), back + look(parts(back)))
         for wrong in ["codex:\(b.uuid.uuidString):\(Int64.min):\(Int64.max)", "codex:\(b.uuid.uuidString):5:4"] { precondition(look([wrong]).isEmpty, wrong) }
 
+        let capitals = Step(time: 0, what: "", failed: false, output: (0..<400).map { ["ADD1", "ADD2", "ADD3", "ADD4"][$0 % 4] }.joined(separator: "\n") + "\nBAD4\n" + String(repeating: "x", count: 900))
+        precondition(capitals.brief.contains("BAD4") && capitals.brief.count < 1_000, capitals.brief)
         // Lines that differ in a word are not similar, even if a number is attached to it.
         let log = Step(time: 0, what: "", failed: false, output: (0..<400).map { $0 == 300 ? "ERROR\($0): 3f2a\($0)" : "OK\($0): 3f2a\($0)" }.joined(separator: "\n"))
         precondition(log.brief == "OK0: 3f2a0\nOK1: 3f2a1\nOK2: 3f2a2\n[… 297 similar lines]\nERROR300: 3f2a300\n[… 99 similar lines]", log.brief)
