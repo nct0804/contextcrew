@@ -10,6 +10,8 @@ struct HandoffContent {
     let branch: String?
     // The agent the conversation comes from.
     var source: Client = .claude
+    // The command that prints what was left out.
+    var lookup: String? = nil
 
     var textMessages: [(role: String, text: String)] {
         messages.map { $0.role == "image" ? ("assistant", "[Generated image: \($0.text)]") : $0 }
@@ -27,7 +29,7 @@ struct HandoffContent {
         while start > 0, size(messages[start - 1].text) <= room { start -= 1; room -= size(messages[start].text) }
         let earlier = HandoffPrompt.excerpts(request: request, messages: Array(messages[..<start]), task: nil, limit: Self.limit / 5)
         return HandoffContent(folder: folder, title: title, request: earlier.request ?? request, messages: earlier.messages + messages[start...],
-                              worktreeRemoved: worktreeRemoved, branch: branch, source: source)
+                              worktreeRemoved: worktreeRemoved, branch: branch, source: source, lookup: lookup)
     }
 }
 
@@ -53,6 +55,7 @@ enum CodexImport {
         let title = handoff.title.map(name).flatMap { $0.isEmpty ? nil : $0 }, agent = handoff.source.agentName
         let note = notePrefix + (title.map { "the \(agent) session “\($0)”" } ?? "a \(agent) session")
             + ". Tool calls and their output were not imported, and […] marks text or messages that were left out."
+            + (handoff.lookup.map { " When you need to know what was tried or what came out, look it up before you repeat it. This prints the messages, the commands run and the files changed: " + $0 + " ." } ?? "")
             + " Before acting on files, inspect the current files and existing edits."
             + (handoff.worktreeRemoved ? " " + HandoffPrompt.movedNote(branch: handoff.branch) : "") + "]"
         let opening = ([note] + [handoff.request, task.map(TaskStore.reference)].compactMap { $0 }).joined(separator: "\n\n")

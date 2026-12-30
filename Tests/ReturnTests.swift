@@ -130,6 +130,7 @@ enum ReturnTests {
         try relayStress(world())
         try importedEnding(world())
         try readsWhatDidNotFit(world())
+        try readsWhatWasDone(world())
         try goesBackAndForth(world())
         try codexGoesBack(world())
         try codexGoesBackWithinTheFile(world())
@@ -207,6 +208,53 @@ enum ReturnTests {
         for wrong in ["claude:\(other.uuid.uuidString):0:9999999999999", "../../etc", "", "claude:\(a.uuid.uuidString):9999999999998:9999999999999"] {
             precondition(Return.read([wrong], tasks: tasks, homes: w.homes) == nil, wrong)
         }
+    }
+
+    // Commands and edits are not passed on, but the note names the command that lists them.
+    private static func readsWhatWasDone(_ w: World) throws {
+        let a = try w.begin(.claude, "Start"), b = try w.begin(.codex), task = w.task(a, b), tasks = w.root.appendingPathComponent("tasks.json")
+        func use(_ id: String, _ name: String, _ input: [String: Any]) -> [String: Any] { ["type": "tool_use", "id": id, "name": name, "input": input] }
+        func result(_ id: String, _ text: String, failed: Bool = false) -> [[String: Any]] { [["type": "tool_result", "tool_use_id": id, "content": text, "is_error": failed]] }
+        func parts(_ note: String) -> [String] { note.components(separatedBy: "/hook' read ")[1].prefix { $0 != "]" && !$0.isNewline }.split(separator: " ").map(String.init).filter { $0.contains(":") } }
+        try w.say("user", "Run the tests", in: a)
+        try w.add([w.claude("assistant", [use("t1", "Bash", ["command": "make test"]), use("t2", "Read", ["file_path": "/x/seen.py"]),
+                                          use("t3", "Bash", ["command": "'/h/Contextcrew/hook' read claude:1"])], in: a.uuid)], to: w.file(a))
+        let call = w.last[a.uuid]!
+        // Side by side, each result follows the call, and only one of them is followed by the reply.
+        try w.add([w.claude("user", result("t1", String(repeating: "fine ", count: 90) + "E-77 at the end", failed: true), in: a.uuid, after: call),
+                   w.claude("user", result("t2", "SEEN"), in: a.uuid, after: call)], to: w.file(a))
+        try w.say("assistant", "It failed.", in: a)
+        let note = try w.send("Go on", in: b, task)
+        precondition(note.contains("It failed.") && !note.contains("make test") && note.contains("commands run there"), note)
+        let list = Return.read(parts(note), tasks: tasks, homes: w.homes) ?? ""
+        precondition(list.contains("[1] Bash: make test → failed: …") && list.contains("E-77 at the end") && !list.contains("[2]") && !list.contains("SEEN"), list)
+        let position = { (text: String) in list.range(of: text)!.lowerBound }
+        precondition(position("Run the tests") < position("make test") && position("make test") < position("It failed."), list)
+        let full = Return.read(parts(note) + ["1"], tasks: tasks, homes: w.homes) ?? ""
+        precondition(full.hasPrefix("[1] Bash: make test\nfine fine") && !full.contains("It failed."), full)
+        precondition(Return.read(parts(note) + ["7"], tasks: tasks, homes: w.homes) == nil)
+        let word = Return.read(parts(note) + ["e-77"], tasks: tasks, homes: w.homes) ?? ""
+        precondition(word.hasPrefix("[1]: fine fine") && !word.contains("It failed."), word)
+        precondition(Return.read(parts(note) + ["FAILED"], tasks: tasks, homes: w.homes) == "Claude Code: It failed.\n")
+        precondition(Return.read(parts(note) + ["zebra"], tasks: tasks, homes: w.homes) == "No line has that.\n")
+
+        func item(_ fields: [String: Any]) -> [String: Any] { w.event(["type": "item_completed", "item": fields]) }
+        try w.add([item(["type": "CommandExecution", "id": "c1", "command": ["/bin/zsh", "-lc", "swift build"], "exit_code": 65, "aggregated_output": "no such module"]),
+                   item(["type": "FileChange", "id": "c2", "status": "completed", "changes": ["/x/shop.py": ["type": "update", "unified_diff": "+basket"]]])], to: w.file(b))
+        try w.say("assistant", "Built", in: b)
+        let back = try w.send("And?", in: a, task), other = Return.read(parts(back), tasks: tasks, homes: w.homes) ?? ""
+        precondition(other.contains("[1] Shell: swift build → failed: Exit code 65 no such module\n[2] Edit: /x/shop.py") && !other.contains("+basket"), other)
+        precondition(Return.read(parts(back) + ["output"], tasks: tasks, homes: w.homes)?.contains("+basket") == true)
+        let log = (0..<900).map { "line \($0) \($0 == 450 ? "needle" : "ok")" }.joined(separator: "\n")
+        try w.add([item(["type": "CommandExecution", "id": "c3", "command": ["/bin/zsh", "-lc", "cat log"], "exit_code": 0, "aggregated_output": log])], to: w.file(b))
+        try w.say("assistant", "Read it", in: b)
+        let long = parts(try w.send("So?", in: a, task))
+        let cut = Return.read(long + ["1"], tasks: tasks, homes: w.homes) ?? "", whole = Return.read(long + ["1", "output"], tasks: tasks, homes: w.homes) ?? ""
+        precondition(cut.contains("line 0 ok") && cut.contains("line 899 ok") && !cut.contains("needle") && cut.contains("left out") && whole.contains(log), cut)
+        precondition(Return.read(long + ["needle"], tasks: tasks, homes: w.homes) == "[1]: line 450 needle\n")
+        // Without commands or edits, the note has nothing to add.
+        try w.say("user", "Only words", in: b)
+        try check(!w.send("Fine", in: a, task).contains("' read "))
     }
 
     private static func goesBackAndForth(_ w: World) throws {
