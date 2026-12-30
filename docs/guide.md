@@ -46,7 +46,8 @@ When you hand off to an agent that already has a conversation in the task, Conte
 
 After that, switch windows and type. The plugin runs on your Mac when you send a message. In a linked conversation it adds what you and the other agent said there since, without tool output, at most about 9,000 characters, and the agent shows a short notice. This text goes to that agent’s provider with your message. In all other conversations it adds nothing. It works while Contextcrew is closed.
 
-- **When more was said than fits**, the added text includes a command that prints the missing messages in full. The agent runs it when it needs one. It reads only linked conversations on your Mac, and what it prints goes to that agent’s provider. Your agent may ask before it runs a command.
+- **When more was said than fits, or the other agent ran commands or changed files**, the added text includes a command that prints the messages in full, lists what was run and changed, and shows the output on request. The agent runs it when it needs something. It reads only linked conversations on your Mac. What it prints goes to that agent’s provider, and the output of a command can contain things nobody wrote in the conversation, such as keys.
+- **Claude Code asks before it runs that command**, unless your settings already allow it. If you decline, the agent knows only what was said.
 - **When you go back to an earlier message** in Claude, the other agent is told that what came after it is withdrawn. It cannot forget what it already read, and changed files stay changed.
 - **When an agent compacts its conversation**, the next message brings the linked history along again, within the same limit.
 - **When the other agent is still working**, the added text says so. Its final reply follows with your next message.

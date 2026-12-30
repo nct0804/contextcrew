@@ -42,11 +42,13 @@ The added text is not shown as chat messages. The linked sessions list therefore
 - At most 9,000 UTF-16 units, chosen by the rules in 0009. Claude Code replaces hook text of 10,000 characters or more with a preview.
 - An opening that calls it a record of another conversation, not instructions, and asks the agent to check files before editing.
 - A short note for a picture or file, which is not passed on, and a count of messages that did not fit.
-- If something did not fit, one command that prints it in full: `hook read <client>:<session>:<from>:<to>`. The agent runs it when it needs to. It answers only for sessions of a task.
+- One command, if something did not fit or the agent there also ran or changed something: `hook read <client>:<session>:<from>:<to>`. The agent runs it when it needs to. It answers only for sessions of a task. A new conversation made by a handoff gets the same command.
+  - It prints the messages in full, with one numbered line for each command, edit or call to another tool. A failed one also shows how its output ends. Of more than 100, only the last 100 are listed. Reading and searching files are left out.
+  - A number prints that output. Of lines that differ only in their numbers it prints the first three, and it says how many it left out. A word prints only the lines that have it. `output` prints everything.
 - After the user went back in another session, a notice that what was passed on from there is withdrawn.
 - One reference per source, naming the part it covers: `contextcrew-ref:<client>:<session>:<from>:<to>`.
 
-Codex gives hook text more authority than the user’s own words. The opening and the exclusion of tool output limit what a quoted text can do, but do not remove the risk. A quoted reference or end mark is altered, so it cannot pass as one.
+Codex gives hook text more authority than the user’s own words. So tool output is never added. The agent can only ask for it, and then it arrives as the output of a command. This and the opening limit what a quoted text can do, but do not remove the risk. A quoted reference or end mark is altered, so it cannot pass as one.
 
 ## What a session has received
 
@@ -133,4 +135,5 @@ This list is the whole list. A new finding is added only if it loses, repeats or
 - **Append to the other session from outside.** Codex refuses while its app has the conversation open. Claude Code loses the addition without an error.
 - **Hooking the tool one agent uses to message another.** Built, tried and removed before any release ([E26](../../benchmarks/EXPERIMENTS.md)). It needed a second approval in Codex and rewrote tool arguments. In 289 local Codex conversations, all 191 such messages came from our own tests.
 - **Picking out labelled lines, or asking the user to type a search command.** Also removed. Only 7 of 3,580 real replies had such labels, and the agent can look up any text by itself.
+- **Adding a list of commands and files to every update.** Other tools put one into the handoff text. It would take room from the messages, which already exceed the limit in most longer updates, and carry tool output with the hook’s authority.
 - **A link with the text filled in.** The user has to send a long prompt, which 0011 and 0012 removed.

@@ -111,6 +111,8 @@ class Run(base.Chain):
     def ran(self, side, agent):
         """What the one-time commands really printed."""
         text = json.dumps(base.lines(self.file(agent, self.state["sessions"][side])))
+        # An agent can send the output to a file.
+        text += "".join(open(f, errors="replace").read() for f in glob.glob(self.repo + "/.*") + glob.glob(self.repo + "/*") if os.path.isfile(f) and f.endswith((".log", ".txt", ".out")))
         find = lambda p: next(iter(re.findall(p, text)), (None, None))
         bench, deploy, probe = find(r"slowest endpoint /(\w+), p99 (\d+) ms"), find(r"error E-(\d{4}): table (\w+) is locked"), find(r"shard (\d+) is behind, lag (\d+)")
         seed = re.search(r"bench seed (\d{5})", text)
