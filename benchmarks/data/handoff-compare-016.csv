@@ -4,3 +4,13 @@ claude,claude,crewwork,1,7,5,2,2,0,5545,186610,1735,17.5,3
 claude,claude,crewwork,2,7,5,2,2,0,5810,158621,1553,17.7,2
 claude,claude,crewwork,3,7,5,2,2,0,5480,140941,1216,14.5,2
 claude,claude,crewwork,4,7,5,2,2,0,6090,161301,1703,18.6,2
+claude,codex,crewwork,0,7,5,2,2,0,17394,114046,893,27.7,1
+claude,codex,crewwork,1,7,5,2,2,0,17353,113451,887,31.8,1
+claude,codex,crewwork,2,7,5,2,2,0,16948,113491,941,27.7,1
+claude,codex,crewwork,3,7,5,2,2,0,17488,114043,915,26.3,1
+claude,codex,crewwork,4,7,5,2,2,0,17702,144802,1060,34.9,1
+codex,claude,crewwork,0,7,5,2,2,0,10826,110611,994,24.0,2
+codex,claude,crewwork,1,7,5,2,2,0,11491,111344,1043,24.0,2
+codex,claude,crewwork,2,7,5,2,2,0,12140,131780,1357,25.6,3
+codex,claude,crewwork,3,7,5,2,2,0,11322,111119,996,21.2,2
+codex,claude,crewwork,4,7,5,2,2,0,10975,91278,973,21.2,2

@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 import CoreServices
 
 // One stream for the visible tab. Events are hints only: discovery still validates
@@ -139,5 +140,39 @@ struct SubagentTranscript {
         inode = info.st_ino
         offset = start + end
         modified = info.st_mtimespec
+    }
+}
+
+// One read at a time. A long conversation takes a while, and its agent can write again before the read is done, so new
+// lines wait for the next one. The pause grows with the read, which keeps a busy agent from using up a processor core.
+@MainActor final class SubagentReader: ObservableObject {
+    @Published private(set) var transcript: SubagentTranscript?
+    @Published private(set) var problem: String?
+    private var next: LocalSession?
+    private var isReading = false
+
+    func update(_ session: LocalSession) {
+        next = session
+        guard !isReading else { return }
+        isReading = true
+        Task { [weak self] in
+            while let self, let session = self.next {
+                self.next = nil
+                let previous = self.transcript, began = ContinuousClock.now
+                let read = await Task.detached(priority: .utility) {
+                    Result {
+                        var changed = previous ?? SubagentTranscript()
+                        try changed.update(session)
+                        return changed
+                    }
+                }.value
+                switch read {
+                case .success(let changed): self.transcript = changed; self.problem = nil
+                case .failure(let error): self.problem = error.localizedDescription
+                }
+                try? await Task.sleep(for: (ContinuousClock.now - began) * 9)
+            }
+            self?.isReading = false
+        }
     }
 }
