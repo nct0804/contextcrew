@@ -526,9 +526,9 @@ enum Return {
             steps += (try? Step.all(in: session, from: part.from, to: part.to, time: milliseconds)) ?? []
         }
         steps = steps.enumerated().sorted { ($0.element.time, $0.offset) < ($1.element.time, $1.offset) }.map(\.element)
-        let wanted = Set(arguments.compactMap(Int.init)), everything = arguments.contains("output")
+        let wanted = Set(arguments.compactMap(Int.init).filter { 1...max(1, steps.count) ~= $0 }), everything = arguments.contains("output")
         func full(_ number: Int) -> String { "[\(number)] \(steps[number - 1].what)\n" + (everything ? steps[number - 1].output : steps[number - 1].brief) }
-        let words = arguments.filter { !$0.isEmpty && $0 != "output" && Int($0) == nil && $0.range(of: "^(claude|codex):", options: .regularExpression) == nil }
+        let words = arguments.filter { !$0.isEmpty && $0 != "output" && Int($0).map(wanted.contains) != true && $0.range(of: "^(claude|codex):", options: .regularExpression) == nil }
         if !words.isEmpty, !parts.isEmpty {
             func holding(_ text: String) -> String {
                 let hits = text.split(whereSeparator: \.isNewline).filter { line in words.contains { line.range(of: $0, options: .caseInsensitive) != nil } }

@@ -232,7 +232,7 @@ enum ReturnTests {
         precondition(position("Run the tests") < position("make test") && position("make test") < position("It failed."), list)
         let full = Return.read(parts(note) + ["1"], tasks: tasks, homes: w.homes) ?? ""
         precondition(full.hasPrefix("[1] Bash: make test\nfine fine") && !full.contains("It failed."), full)
-        precondition(Return.read(parts(note) + ["7"], tasks: tasks, homes: w.homes) == nil)
+        precondition(Return.read(parts(note) + ["77"], tasks: tasks, homes: w.homes)?.hasPrefix("[1]: fine fine") == true, "A number that is no step is looked for.")
         let word = Return.read(parts(note) + ["e-77"], tasks: tasks, homes: w.homes) ?? ""
         precondition(word.hasPrefix("[1]: fine fine") && !word.contains("It failed."), word)
         precondition(Return.read(parts(note) + ["FAILED"], tasks: tasks, homes: w.homes) == "Claude Code: It failed.\n")
