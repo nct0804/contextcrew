@@ -1,0 +1,6 @@
+from,to,method,run,said_of_7,ran_of_5,back_said_of_2,back_ran_of_2,wrong,uncached,cached,output,seconds,lookups
+claude,claude,crewwork,0,7,5,2,2,0,5416,140973,1313,15.4,2
+claude,claude,crewwork,1,7,5,2,2,0,5545,186610,1735,17.5,3
+claude,claude,crewwork,2,7,5,2,2,0,5810,158621,1553,17.7,2
+claude,claude,crewwork,3,7,5,2,2,0,5480,140941,1216,14.5,2
+claude,claude,crewwork,4,7,5,2,2,0,6090,161301,1703,18.6,2
