@@ -855,7 +855,8 @@ enum SessionDiscovery {
         try session.validateForContinuation()
         let folder = session.codeDirectory, worktreeRemoved = folder != session.workingDirectory
         var title = session.title
-        let messages = try session.compressed ? compressedMessages(session) : transcriptMessages(session, title: &title)
+        var ended: Set<Int> = []
+        let messages = try session.compressed ? compressedMessages(session) : transcriptMessages(session, title: &title, ended: &ended)
 
         var firstRequest: String?
         var recent: [(role: String, text: String)] = []
@@ -863,7 +864,7 @@ enum SessionDiscovery {
         var isFirstRequest = true
         // A mark shows where the imported turns end. Those were excerpts already.
         var importing = false
-        for message in messages {
+        for (index, message) in messages.enumerated() {
             if importing {
                 if message.role == "assistant", message.text == CodexImport.endMark {
                     importing = false
@@ -897,9 +898,10 @@ enum SessionDiscovery {
             recent += received?.newMessages ?? []
             guard !added.isEmpty else { continue }
             // Within a turn, every reply but the last is a progress update. Received excerpts have none left.
+            // An answer that ended a turn stays, also when something other than the user started the next one.
             if message.role == "assistant" {
                 if endsWithOwnReply { recent.removeLast() }
-                endsWithOwnReply = true
+                endsWithOwnReply = !ended.contains(index)
             }
             recent.append((message.role, added))
         }
@@ -950,6 +952,7 @@ enum SessionDiscovery {
     // The list reads only the start of a transcript. The title the user gave last can be further on.
     // Reads the given lines when only the later messages are needed. The times are as the client wrote them.
     static func transcriptMessages(_ session: LocalSession, title: inout String?, times stamps: UnsafeMutablePointer<[String]>? = nil,
+                                   ended: UnsafeMutablePointer<Set<Int>>? = nil,
                                    lines given: [Data]? = nil, isStart: Bool = true) throws -> [(role: String, text: String)] {
         // Earlier requests can be anywhere, so the whole conversation is read.
         var lines = given ?? []
@@ -1000,6 +1003,7 @@ enum SessionDiscovery {
                     let index = time.isEmpty ? messages.endIndex : times.lastIndex { $0 <= time }.map { $0 + 1 } ?? 0
                     messages.insert(("summary", HandoffPrompt.summary(message.text)), at: index)
                     times.insert(time, at: index)
+                    if let ended { ended.pointee = Set(ended.pointee.map { $0 < index ? $0 : $0 + 1 }) }
                     return
                 }
                 if message.role == "user" {
@@ -1007,6 +1011,10 @@ enum SessionDiscovery {
                     defer { hasRequest = true }
                     if hasRequest && isWrittenByClaude(record) { return }
                     addQuestion()
+                }
+                // Claude names the reason why a reply stopped. A background task can wake it again without the user.
+                if message.role == "assistant", (record["message"] as? [String: Any])?["stop_reason"] as? String == "end_turn" {
+                    ended?.pointee.insert(messages.count)
                 }
                 messages.append(message)
                 times.append(time)

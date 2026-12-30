@@ -221,13 +221,11 @@ enum Return {
         // Without the place, only the time says what is new. Decoding the rest would take most of the time.
         if byTime, !old.isEmpty { (isLater, lines) = (true, lines.indices.filter { !old.contains($0) }.map { lines[$0] }) }
         lines.reverse()
-        var title: String?, times: [String] = []
-        let all = try withUnsafeMutablePointer(to: &times) {
-            try SessionDiscovery.transcriptMessages(session, title: &title, times: $0, lines: lines, isStart: !isLater)
-        }
+        var title: String?, times: [String] = [], ended: Set<Int> = []
+        let all = try SessionDiscovery.transcriptMessages(session, title: &title, times: &times, ended: &ended, lines: lines, isStart: !isLater)
         let ref = SessionRef(session)
         var said: [Message] = [], first = 0, liveStart = 0
-        func add(_ role: String, _ text: String, _ time: Int64?) {
+        func add(_ role: String, _ text: String, _ time: Int64?, endsTurn: Bool = false) {
             guard let time, !byTime || time > since, !text.isEmpty, whole || role != "summary" else { return }
             guard time <= until else {
                 // It still ends the turn before it.
@@ -237,6 +235,7 @@ enum Return {
             // Within a turn, every reply but the last is a progress update.
             if role == "assistant", said.count > liveStart, said.last?.role == "assistant" { said.removeLast() }
             said.append(Message(role: role, text: text, time: time, source: ref))
+            if endsTurn { liveStart = said.count }
         }
         if !isLater, let opening = all.first, opening.role == "user" {
             let time = milliseconds(times[0])
@@ -266,7 +265,7 @@ enum Return {
         for index in all.indices.dropFirst(first) {
             // A prompt pasted here is a quotation from another conversation, so only the text around it is kept.
             let text = all[index].role == "user" ? HandoffPrompt(parsing: all[index].text).map { HandoffPrompt.withoutMarkers($0.added) } : nil
-            add(all[index].role, text ?? all[index].text, milliseconds(times[index]))
+            add(all[index].role, text ?? all[index].text, milliseconds(times[index]), endsTurn: ended.contains(index))
         }
         let worked = Step.isIn(lines), end = said.last?.time ?? since
         // Most turns end with a message, so only the last line that could be a step decides whether to look closer.

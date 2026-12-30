@@ -57,6 +57,7 @@ After that, switch windows and type. The plugin runs on your Mac when you send a
 - **When an agent compacts its conversation**, the next message brings the linked history along again, within the same limit.
 - **When the other agent is still working**, the added text says so. Its final reply follows with your next message.
 - **When one agent messages another by itself**, without you typing, nothing is added. That path does not run the plugin.
+- **A side chat or fork in Claude** shares only what was said in it, not the conversation it was started from.
 
 - **Open in Codex** and **Open in Claude** go back to the existing conversation. The list of linked sessions shows how many new messages go with your next one. Right-click a conversation for **Start a new session** and **Unlink this session**. An unlinked conversation stays, but no longer shares anything with the others.
 - Going back soon saves tokens, because the agent still has the conversation in its cache. After an hour that saving is gone, and in Claude Code a new session then uses fewer ([measurements](../benchmarks/README.md#does-going-back-use-fewer-tokens)).

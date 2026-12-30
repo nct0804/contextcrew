@@ -636,6 +636,21 @@ enum ReturnTests {
                    w.event(["type": "item_completed", "item": ["type": "UserMessage", "content": [["type": "text", "text": "Hi"], ["type": "image", "url": "x"]]] as [String: Any]]),
                    w.event(["type": "turn_aborted"])], to: w.file(b))
         try check(w.said(b) == [SessionDiscovery.fileNote, "Hi\n" + SessionDiscovery.fileNote])
+
+        // A background task or another session can wake Claude after its answer. The next answer does not replace it.
+        let d = try w.begin(.codex), c = try w.begin(.claude, "Which name?")
+        func reply(_ text: String, _ reason: String) -> [String: Any] {
+            w.claude("assistant", "", in: c.uuid, ["message": ["role": "assistant", "stop_reason": reason, "content": [["type": "text", "text": text]]] as [String: Any]])
+        }
+        try w.add([reply("Let me look", "tool_use"), reply("The name is Numbat", "end_turn"),
+                   w.claude("user", "<task-notification>done</task-notification>", in: c.uuid, ["origin": ["kind": "task-notification"], "turnOrigin": "task_notification"]),
+                   reply("Reading the result", "tool_use"), reply("The build is done", "end_turn")], to: w.file(c))
+        try check(w.said(c) == ["Which name?", "The name is Numbat", "The build is done"])
+        let source = SessionDiscovery.read(w.file(c), in: w.session(c).home, includeTitle: true)!
+        let handed = try SessionDiscovery.handoff(for: source).messages.map(\.text)
+        precondition(handed == ["The name is Numbat", "The build is done"], handed.joined(separator: "|"))
+        let sent = try w.send("Hi", in: d, w.task(c, d))
+        precondition(sent.contains("Numbat") && sent.contains("The build is done") && !sent.contains("Let me look") && !sent.contains("Reading"), sent)
     }
 
     private static func quotations(_ w: World) throws {
