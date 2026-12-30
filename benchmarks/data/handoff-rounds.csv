@@ -1,0 +1,11 @@
+from,to,method,run,said_of_22,ran_of_24,wrong,uncached,cached,output,seconds,lookups
+claude,codex,crewpr,0,22,14,0,48991,483045,3026,87,0
+claude,codex,crewwork,0,22,24,0,46613,573519,4355,104,5
+claude,codex,crewwork,1,22,24,0,48283,489848,3283,96,4
+claude,codex,crewwork,2,22,24,0,56746,552882,3605,103,7
+claude,codex,notes,0,22,24,0,47944,1110914,8232,193,0
+claude,codex,notes,1,22,24,0,48022,1052462,7869,197,0
+claude,codex,notes,2,22,24,0,46922,1055782,7309,201,0
+claude,codex,summary,0,22,24,0,40924,625506,7004,159,0
+claude,codex,summary,1,22,24,0,40694,639902,7104,187,0
+claude,codex,summary,2,22,24,0,44111,542668,7449,158,0

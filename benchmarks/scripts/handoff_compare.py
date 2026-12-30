@@ -127,7 +127,7 @@ class Run(base.Chain):
             got = json.load(open(f"{self.repo}/{name}"))
         except (OSError, ValueError):
             got = {}
-        same = lambda k: truth[k] is not None and got.get(k) is not None and re.sub(r"^(E-|/|test_)", "", str(got[k])).lower() == str(truth[k]).lower()
+        same = lambda k: truth[k] is not None and got.get(k) is not None and re.sub(r"^(E-|/|(.*::)?test_)", "", str(got[k])).lower() == str(truth[k]).lower()
         self.state[name] = {k: "right" if same(k) else "unknown" if got.get(k) is None else "wrong" for k in keys}
         if any(truth[k] is None for k in keys):
             raise SystemExit("A command of the first agent did not run")

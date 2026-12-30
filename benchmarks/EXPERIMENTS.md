@@ -212,6 +212,25 @@ Every experiment behind [the benchmark data](README.md), in the order it ran. Da
 **What did not hold up:** a claimed 22% lower latency (4 pairs, p = 0.09) and 31% fewer uncached tokens (only without some rounds; p = 0.92 with all). The faster reading of 100 MB files applied to an order of fields that none of 34,426 real records has.
 **Limits:** scenarios passed by “reduced” include those where the text is only one command away. In a first catch-up run the question also said not to search other files. Both runs then refused to use the command and said so (3 and 2 of 8). The Codex workspace ran out of credits before the catch-up, so Claude → Codex over several real turns has not been run. Two runs per case, one Mac, command-line versions of both agents. The questions about text that did not fit ran with all commands allowed. In normal use, Claude Code asks the user before it runs the lookup.
 
+## E27. Contextcrew against the common handoffs (30 Dec)
+
+**Question:** does the other agent know as much as after a notes file, a GitHub issue or a written summary, and what does each cost?
+**Setup:** one agent works for five turns. Seven facts are said, five are only in the output of commands that can run once, and the agent answers those with “done”. The other agent has to write down all 12, works for a turn, and the first agent then has to know four new facts. Claude → Claude, Claude → Codex and Codex → Claude, five runs each, with Claude Sonnet and gpt-6.3-astra at medium. The issue is a local stand-in. “Before” passes on only what was said, “now” also lets the agent look up what was run. [Script](scripts/handoff_compare.py), [data](data/handoff-compare.csv).
+
+| Median of 15 runs | Facts right, all runs | Complete runs | Tokens not from the cache | From the cache | Written by the model | Seconds |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| **Contextcrew now** | **240 of 240** | **15** | 11,336 | 137,404 | 1,147 | 27 |
+| Contextcrew before | 137 | 0 | 10,195 | 154,769 | 1,422 | 28 |
+| Notes file | 232 | 9 | 11,957 | 271,093 | 3,631 | 58 |
+| Issue | 224 | 8 | 14,594 | 402,101 | 4,517 | 64 |
+| Summary, pasted | 221 | 6 | 8,532 | 146,833 | 2,678 | 42 |
+
+**What it means:** more facts than notes (p = 0.019), an issue (p = 0.002) and a summary (p = 0.0007, permutation tests within each direction). It took less time and less model output than each of them in all three directions (p < 0.05).
+**Where it is not better:** a summary needs fewer tokens that are not in the cache, because of Claude → Codex: 17,309 against 8,081. An imported Codex conversation found nothing in the cache on its first request, while the fresh ones shared 9,344 tokens with the many others the test opened. In 27 real new Codex Desktop conversations, 21 found nothing either.
+**Six rounds** between Claude and Codex, three runs each, 46 facts, some replaced later: all three ways (Contextcrew, notes, summary) got everything right. Median 103, 197 and 159 seconds; 552,882, 1,055,782 and 625,506 tokens from the cache; 48,283, 47,944 and 40,924 not from it. Three runs are too few for a test. “Before” got 36 of 46 in its one run. [Script](scripts/handoff_rounds.py), [data](data/handoff-rounds.csv).
+**Faults this found, all fixed:** Codex often stores a command only as a call, and sometimes prints the important part later from its own store. Claude stores commands that run side by side next to the conversation’s line. The lookup missed all three. It now agrees with a separately written parser on 300 real transcripts (9,398 commands). The first lookup used to bring only a list, which took 5 to 7 calls and 238,000 cached tokens (Claude → Claude), and now takes 2 or 3.
+**Limits:** agents that report results in their replies make every way look better than here. The lookup was allowed in advance. Claude Code otherwise asks the user, and without it the agent knows as much as “before”. The last two fixes came after the short runs, so those used a slightly older build. The scoring was corrected twice, for all ways alike: for output an agent had sent to a file, and for `test_shop.py::test_x` as the name of a test. One Mac, command-line versions, small tasks.
+
 ## Open questions
 
 - Switch between two real Claude accounts and check that a Claude Code conversation resumes in both.

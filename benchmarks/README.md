@@ -21,6 +21,15 @@ This feature is not in version 0.1.4 yet.
 | Is the app slower? | No. [The list refreshes as fast as before](recheck.md#800-made-up-conversations-14-paired-runs), and the slowest handoff is ready 34% sooner |
 | Does it use fewer tokens? | [Yes, if you go back soon](#does-going-back-use-fewer-tokens): 68–87% fewer tokens that are not in the cache. After an hour, no |
 
+### How does it compare with notes, an issue or a summary?
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../docs/charts/compared-dark.svg">
+  <img src="../docs/charts/compared-light.svg" width="100%" alt="Facts the other agent knew, of 240: Contextcrew now 240, before 137, a notes file 232, an issue 224, a pasted summary 221. Median time per handoff and back: 27, 28, 58, 64 and 42 seconds.">
+</picture>
+
+Half of the facts asked for were only in the output of commands, which the agent now looks up when it needs them. Claude Code asks you before it does. A pasted summary still used fewer tokens that are not in the cache. Over six rounds, all ways knew everything, and Contextcrew took about half to two thirds of the time ([E27](EXPERIMENTS.md)).
+
 ### Does going back use fewer tokens?
 
 <picture>
