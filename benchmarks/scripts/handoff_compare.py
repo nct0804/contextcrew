@@ -208,7 +208,7 @@ if __name__ == "__main__":
     elif sys.argv[1] == "table":
         out = csv.writer(sys.stdout, lineterminator="\n")
         out.writerow(["from", "to", "method", "run", *FIELDS])
-        for path in sorted(glob.glob(WORK + "/*/log.json")):
+        for path in sorted(glob.glob(WORK + "/c*-*/log.json")):
             state = json.load(open(path))
             if state.get("done"):
                 out.writerow(state["name"].split("-") + measure(state))
