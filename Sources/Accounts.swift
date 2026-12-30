@@ -391,6 +391,7 @@ struct AccountsView: View {
     @State private var error = ""
     @State private var opening: String?
     @State private var sessionError = ""
+    @State private var historySession: LocalSession?
     @State private var sessionRefresh = 0
     // Kept here, because approving the plugin in Codex closes the popover.
     @State private var returning: ReturnRequest?
@@ -889,7 +890,7 @@ struct AccountsView: View {
                 ForEach(Section.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }.pickerStyle(.segmented).labelsHidden()
                 .frame(maxWidth: .infinity)
-                .onChange(of: section) { editing = nil; error = ""; dropQuestion() }
+                .onChange(of: section) { editing = nil; historySession = nil; error = ""; dropQuestion() }
             if let editing, section == .settings {
                 ZStack {
                     Text("Account details").fontWeight(.semibold).accessibilityAddTraits(.isHeader)
@@ -906,7 +907,7 @@ struct AccountsView: View {
                 case .sessions:
                     SessionsView(profiles: owner.profiles, claudeAccounts: owner.accounts(for: .claude),
                                  queue: owner.queue, tasks: owner.tasks, plugins: owner.plugins,
-                                 error: $sessionError, returning: $returning, refresh: sessionRefresh, isVisible: owner.popoverOpen,
+                                 error: $sessionError, returning: $returning, historySession: $historySession, refresh: sessionRefresh, isVisible: owner.popoverOpen,
                                  openClaudeSession: owner.openClaudeSession).equatable()
                 case .settings: MarginScroll { preferences }.frame(maxHeight: 470)
                 }
@@ -915,15 +916,19 @@ struct AccountsView: View {
                 Notice(message: sessionError, isError: true) { Button("Dismiss") { sessionError = "" } }
             }
             if !error.isEmpty { Notice(message: error, isError: true) { Button("Dismiss") { error = "" } } }
-        }.padding(Look.margin).frame(width: 410).fixedSize(horizontal: false, vertical: true)
+        }.padding(Look.margin).frame(width: historySession == nil ? 410 : 640).fixedSize(horizontal: false, vertical: true)
             .background(Look.canvas(colorScheme))
             .tint(Look.accent(colorScheme))
+            .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResizeNotification)) { notification in
+                if historySession != nil { owner.keepHistoryVisible(notification) }
+            }
             .onChange(of: owner.profiles.map(\.id)) { owner.refreshUsage() }
             // Not onAppear and onDisappear: a popover keeps its views, so those run once at most.
             .onChange(of: owner.popoverOpen) {
                 if owner.popoverOpen {
                     now = Date()
                 } else {
+                    historySession = nil
                     dropQuestion()
                     confirmClaude = false
                     error = ""

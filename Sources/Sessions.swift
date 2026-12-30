@@ -145,7 +145,7 @@ struct LocalSession: Identifiable {
 
     // Returns the new session, unless only a prompt could be prepared.
     @discardableResult
-    @MainActor func handoff(to destination: Client, task: TaskRecord, homes: [SessionHome]) async throws -> SessionRef? {
+    @MainActor func handoff(to destination: Client, task: TaskRecord, homes: [SessionHome], prepared: HandoffContent? = nil) async throws -> SessionRef? {
         guard destination != home.client else { return nil }
         guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: destination.bundleID) else {
             throw DesktopFailure("Install \(destination.title) Desktop to continue there.")
@@ -155,7 +155,7 @@ struct LocalSession: Identifiable {
             throw DesktopFailure("Leave one \(destination.title) Desktop instance open before continuing.")
         }
         let (link, made) = try await Task.detached(priority: .userInitiated) { () -> (URL, SessionRef?) in
-            let handoff = try Return.content(of: self, task: task, homes: homes)
+            let handoff = try prepared ?? Return.content(of: self, task: task, homes: homes)
             // The conversation opens as earlier turns. A prompt still works if that fails, for example after an update.
             if destination == .codex, let thread = try? CodexImport.run(handoff, task: task.id, app: app) {
                 return (URL(string: "codex://threads/\(thread.uuidString.lowercased())")!, SessionRef(client: .codex, uuid: thread))
@@ -915,7 +915,7 @@ enum SessionDiscovery {
 
     static func link(_ handoff: HandoffContent, to destination: Client, task: UUID?) throws -> URL {
         let folder = handoff.folder
-        let prompt = HandoffPrompt.text(request: handoff.request, messages: handoff.messages, task: task,
+        let prompt = HandoffPrompt.text(request: handoff.request, messages: handoff.textMessages, task: task,
                                         worktreeRemoved: handoff.worktreeRemoved, branch: handoff.branch)
         var link = URLComponents()
         link.scheme = destination.rawValue
@@ -986,7 +986,14 @@ enum SessionDiscovery {
                     times.append(record["timestamp"] as? String ?? "")
                     return
                 }
-                guard let message = handoffMessage(record, client: session.home.client, id: session.uuid) else { return }
+                let message: (role: String, text: String)
+                if session.home.client == .codex, let path = generatedImage(record, in: session) {
+                    message = ("image", path)
+                } else if let turn = handoffMessage(record, client: session.home.client, id: session.uuid) {
+                    message = turn
+                } else {
+                    return
+                }
                 let time = record["timestamp"] as? String ?? ""
                 if record["isCompactSummary"] as? Bool == true {
                     // Messages the summary does not cover yet can be stored before it.
@@ -1029,6 +1036,20 @@ enum SessionDiscovery {
         return (record["turnOrigin"] as? String).map { !["human", "sdk"].contains($0) } ?? false
     }
 
+    // A transcript must never be able to attach an arbitrary local file.
+    private static func generatedImage(_ record: [String: Any], in session: LocalSession) -> String? {
+        guard record["type"] as? String == "event_msg", let payload = record["payload"] as? [String: Any],
+              payload["type"] as? String == "item_completed", let item = payload["item"] as? [String: Any],
+              item["type"] as? String == "Extension", item["kind"] as? String == "image_gen.generation",
+              item["status"] as? String == "completed", let path = item["savedPath"] as? String else { return nil }
+        let folder = session.home.directory.appendingPathComponent("generated_images")
+            .appendingPathComponent(session.uuid.uuidString.lowercased())
+        let file = URL(fileURLWithPath: path)
+        guard file.pathExtension.lowercased() == "png", file.path == folder.appendingPathComponent(file.lastPathComponent).path,
+              file.resolvingSymlinksInPath().deletingLastPathComponent().path == folder.standardizedFileURL.path else { return nil }
+        return file.path
+    }
+
     private static func handoffMessage(_ record: [String: Any], client: Client, id: UUID) -> (role: String, text: String)? {
         let role: String
         let content: Any?
@@ -1046,7 +1067,18 @@ enum SessionDiscovery {
                 content = queued["prompt"]
             } else {
                 guard ["user", "assistant"].contains(type), let message = record["message"] as? [String: Any] else { return nil }
+                // On resume after a user turn, Claude inserts this placeholder before /rename.
+                if type == "assistant", message["model"] as? String == "<synthetic>",
+                   message["stop_reason"] as? String == "stop_sequence",
+                   let blocks = message["content"] as? [[String: Any]], blocks.count == 1,
+                   blocks[0]["text"] as? String == "No response requested." { return nil }
                 role = type
+                if type == "assistant", let blocks = message["content"] as? [[String: Any]],
+                   let call = blocks.first, (call["id"] as? String)?.hasPrefix(ClaudeImport.imageToolPrefix) == true,
+                   let path = (call["input"] as? [String: Any])?["file_path"] as? String {
+                    // A copied Read is a reference only. Never open a path taken from a tool call.
+                    return ("assistant", "[Generated image: \(path)]")
+                }
                 content = choices(record) ?? message["content"]
             }
         } else {
@@ -1058,11 +1090,13 @@ enum SessionDiscovery {
                 content = payload["message"]
                 hasFile = ["images", "local_images"].contains { (payload[$0] as? [Any])?.isEmpty == false }
             case "agent_message":
+                guard payload["phase"] as? String != "commentary" else { return nil }
                 role = "assistant"
                 content = payload["message"]
             case "item_completed":
                 guard let item = payload["item"] as? [String: Any],
                       let type = item["type"] as? String, ["UserMessage", "AgentMessage"].contains(type) else { return nil }
+                guard item["phase"] as? String != "commentary" else { return nil }
                 role = type == "UserMessage" ? "user" : "assistant"
                 content = item["content"]
             default:
@@ -1099,6 +1133,13 @@ enum SessionDiscovery {
         // Commands such as /model are meant for Claude itself. It also notes shell commands and an interrupted turn this way.
         guard !text.isEmpty, !["<system-reminder>", "<command-name>", "<local-command-", "<bash-", "[Request interrupted by user"]
             .contains(where: text.hasPrefix) else { return nil }
+        // Codex wraps answers to clarification dialogs in a transport envelope.
+        let start = "<send_user_message_question_reply>", end = "</send_user_message_question_reply>"
+        if role == "user", text.hasPrefix(start), text.hasSuffix(end),
+           let replies = try? JSONSerialization.jsonObject(with: Data(text.dropFirst(start.count).dropLast(end.count).utf8)) as? [[String: Any]] {
+            let answers = replies.compactMap { $0["answer"] as? String }
+            if !answers.isEmpty { return (role, answers.joined(separator: "\n")) }
+        }
         // The user's own commands and skills are requests.
         if role == "user", text.hasPrefix("<command-message>") {
             func part(_ tag: String) -> String? {

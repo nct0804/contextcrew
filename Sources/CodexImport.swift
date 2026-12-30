@@ -10,6 +10,25 @@ struct HandoffContent {
     let branch: String?
     // The agent the conversation comes from.
     var source: Client = .claude
+
+    var textMessages: [(role: String, text: String)] {
+        messages.map { $0.role == "image" ? ("assistant", "[Generated image: \($0.text)]") : $0 }
+    }
+
+    // Nearly every conversation goes over whole. A longer one would fill the agent’s context before the user types, so
+    // its latest messages stay whole and the earlier ones become excerpts.
+    static let limit = 200_000
+
+    var fitted: HandoffContent {
+        func size(_ text: String) -> Int { text.utf16.count }
+        let total = messages.reduce(size(request ?? "")) { $0 + size($1.text) }
+        guard total > Self.limit else { return self }
+        var room = Self.limit * 4 / 5, start = messages.count
+        while start > 0, size(messages[start - 1].text) <= room { start -= 1; room -= size(messages[start].text) }
+        let earlier = HandoffPrompt.excerpts(request: request, messages: Array(messages[..<start]), task: nil, limit: Self.limit / 5)
+        return HandoffContent(folder: folder, title: title, request: earlier.request ?? request, messages: earlier.messages + messages[start...],
+                              worktreeRemoved: worktreeRemoved, branch: branch, source: source)
+    }
 }
 
 // Codex's own importer turns a Claude Code transcript into a Codex conversation. Passed this way, the excerpts are
@@ -29,16 +48,15 @@ enum CodexImport {
     }
 
     // The excerpts in Claude Code’s transcript format.
-    static func records(_ handoff: HandoffContent, task: UUID?, id: UUID, date: Date = Date()) -> [[String:Any]] {
-        let parts = HandoffPrompt.excerpts(request: handoff.request, messages: handoff.messages, task: task,
-                                           worktreeRemoved: handoff.worktreeRemoved, branch: handoff.branch)
+    static func records(_ handoff: HandoffContent, task: UUID?, id: UUID, date: Date = Date(), forClaude: Bool = false) -> [[String:Any]] {
+        let handoff = handoff.fitted, messages = forClaude ? handoff.messages : handoff.textMessages
         let title = handoff.title.map(name).flatMap { $0.isEmpty ? nil : $0 }, agent = handoff.source.agentName
         let note = notePrefix + (title.map { "the \(agent) session “\($0)”" } ?? "a \(agent) session")
             + ". Tool calls and their output were not imported, and […] marks text or messages that were left out."
             + " Before acting on files, inspect the current files and existing edits."
             + (handoff.worktreeRemoved ? " " + HandoffPrompt.movedNote(branch: handoff.branch) : "") + "]"
-        let opening = ([note] + [parts.request, task.map(TaskStore.reference)].compactMap { $0 }).joined(separator: "\n\n")
-        let said = [("user", opening)] + parts.messages.map { message in
+        let opening = ([note] + [handoff.request, task.map(TaskStore.reference)].compactMap { $0 }).joined(separator: "\n\n")
+        let said = [("user", opening)] + messages.map { message in
             message.role == "summary" ? ("user", summaryHeading + "\n\n" + message.text) : (message.role, message.text)
         }
         let session = id.uuidString.lowercased(), stamp = ISO8601DateFormatter()
@@ -46,7 +64,7 @@ enum CodexImport {
         var records: [[String:Any]] = said.enumerated().map { index, message in
             ["type": message.0, "sessionId": session, "uuid": UUID().uuidString.lowercased(), "cwd": handoff.folder.path,
              // Codex orders the turns by time.
-             "timestamp": stamp.string(from: date.addingTimeInterval(Double(index) / 1_000 - 1)),
+             "timestamp": stamp.string(from: date.addingTimeInterval(Double(index) / Double(max(1_000, said.count)) - 1)),
              "message": ["role": message.0, "content": message.1]]
         }
         records.append(["type": "custom-title", "customTitle": Self.title(handoff), "sessionId": session])

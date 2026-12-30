@@ -65,12 +65,20 @@ enum ImportTests {
         check(plain.last?["customTitle"] as? String == "Only this (from Claude)")
         check(CodexImport.title(bare) == "Only this (from Claude)")
 
-        // Imported excerpts are as short as the prompt's.
+        // Native imports preserve turns beyond the fallback prompt budget.
         let long = HandoffContent(folder: sample.folder, title: "Long", request: String(repeating: "r", count: 9_000),
                                   messages: [("user", String(repeating: "u", count: 30_000)), ("assistant", String(repeating: "a", count: 30_000))],
                                   worktreeRemoved: false, branch: nil)
         let size = try records(CodexImport.transcript(long, task: task, id: id)).compactMap(text).reduce(0) { $0 + $1.utf16.count }
-        check(size < 14_000, "\(size)")
+        check(size >= 69_000, "\(size)")
+        // A conversation this long would fill the agent's context, so only its latest part stays whole.
+        let huge = HandoffContent(folder: URL(fileURLWithPath: "/"), title: nil, request: "First request",
+                                  messages: (0..<600).flatMap { [("user", "Ask \($0) " + String(repeating: "u", count: 400)), ("assistant", "Answer \($0) " + String(repeating: "a", count: 600))] },
+                                  worktreeRemoved: false, branch: nil), fitted = huge.fitted
+        let total = fitted.messages.reduce(0) { $0 + $1.text.utf16.count }
+        check(total > 150_000 && total <= HandoffContent.limit, "\(total)")
+        check(fitted.request?.hasPrefix("First request") == true && fitted.messages.last?.text == huge.messages.last?.text)
+        check(fitted.fitted.messages.count == fitted.messages.count)
     }
 
     @MainActor private static func handsImportsOn(at root: URL) throws {

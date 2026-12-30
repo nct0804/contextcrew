@@ -195,6 +195,23 @@ Every experiment behind [the benchmark data](README.md), in the order it ran. Da
 **Limits:** one small task on one Mac. New conversations are cheap here: nothing personal was loaded, and 9,588 tokens of Claude’s own start still came from the cache after the pause. With personal settings, E16 measured 65,000–88,000 tokens written for each new Claude conversation. Between a few seconds and 65 minutes, only E16 has data: both caches were still warm after 6 minutes. Tokens are not prices.
 **Decision:** going back stays what **Open in** does once the feature is on. After a long break, **Start a new session** uses fewer tokens in Claude Code, and the guide now says so.
 
+## E26. What the relay needs, and what it does not (30 Dec)
+
+**Question:** a long series of fixes had added about 1,600 lines. Which of them help someone who switches windows and types?
+**Setup:** 16 [scenarios](scripts/return_flows.py) against three builds: main, the build with all fixes, and a reduced one. [Hook timings](scripts/relay_latency.py) with 100 MB transcripts. Real models: [16 single questions](scripts/return_lookup.py) on made-up conversations (Claude Sonnet 5.6 and gpt-6.3-astra), and [a catch-up after eight real turns](scripts/return_catchup.py) between two linked Claude Code sessions, through the real hook. We also counted what 3,580 real replies and 191 messages between Codex conversations look like. [Data](data/return-check.csv).
+
+| | main | all fixes | reduced |
+| --- | ---: | ---: | ---: |
+| Scenarios passed | 7 of 16 | 12 of 16 | 16 of 16 |
+| Single questions about text that did not fit | not run | 1 of 8 | 8 of 8 |
+| Values known after eight turns away, two runs | not run | 3 and 7 of 8 | 8 and 8 of 8 |
+
+**Kept:** going back in the other conversation, compaction, whole conversations with images, and the end of an import. Main fails the first two scenarios.
+**Removed:** hooking messages that Codex conversations send each other, batching them, reading another plugin’s records, an index of file positions, labelled lines and typed search commands. All 191 messages between conversations came from our own tests. The first `UNKNOWN` that started this work came from sending test messages that way, because our test tool could not type in Codex.
+**Added:** a command the agent runs to read what did not fit. After eight turns, 92% (Claude) and 97% (Codex) of real updates are longer than the limit, so this matters more than anything removed.
+**What did not hold up:** a claimed 22% lower latency (4 pairs, p = 0.09) and 31% fewer uncached tokens (only without some rounds; p = 0.92 with all). The faster reading of 100 MB files applied to an order of fields that none of 34,426 real records has.
+**Limits:** scenarios passed by “reduced” include those where the text is only one command away. In a first catch-up run the question also said not to search other files. Both runs then refused to use the command and said so (3 and 2 of 8). The Codex workspace ran out of credits before the catch-up, so Claude → Codex over several real turns has not been run. Two runs per case, one Mac, command-line versions of both agents.
+
 ## Open questions
 
 - Switch between two real Claude accounts and check that a Claude Code conversation resumes in both.
