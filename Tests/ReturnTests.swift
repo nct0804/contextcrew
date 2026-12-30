@@ -335,6 +335,15 @@ enum ReturnTests {
         try w.say("assistant", "Read", in: a)
         try w.add([w.claude("assistant", [["type": "tool_use", "id": "r1", "name": "Read", "input": ["file_path": "/x"]] as [String: Any]], in: a.uuid)], to: w.file(a))
         try check(!w.send("Go", in: b, task).contains(":now"))
+        // Unless something else ran beside it.
+        let leaf = w.last[a.uuid]!
+        try w.add([["name": "Bash", "input": ["command": "make beside"]], ["name": "Read", "input": ["file_path": "/y"]]].map { (call: [String: Any]) in
+            var row = w.claude("assistant", "", in: a.uuid, after: leaf)
+            row["message"] = ["role": "assistant", "id": "msg_9", "content": [call.merging(["type": "tool_use", "id": UUID().uuidString]) { $1 }]] as [String: Any]
+            return row
+        }, to: w.file(a))
+        let beside = try w.send("Go on", in: b, task)
+        precondition(beside.contains(":now") && look(parts(beside)).contains("Bash: make beside"), beside)
 
         // After going back, the lookup covers what counts now, although it ends before the last note did.
         func use(_ command: String) -> [[String: Any]] { [["type": "tool_use", "id": UUID().uuidString, "name": "Bash", "input": ["command": command]]] }

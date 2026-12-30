@@ -201,7 +201,7 @@ enum Return {
 
     // Worked: an agent also ran or changed something. Goes on: some of that came after the last message.
     private static func readUpdates(_ session: LocalSession, since: Int64, until: Int64 = .max, whole: Bool = false) throws
-        -> (messages: [Message], missingAnchor: Bool, worked: Bool, goesOn: Bool) {
+        -> (messages: [Message], missingAnchor: Bool, worked: Bool, goesOn: () -> Bool) {
         // The place of the last message that was passed on counts, not the time: a clock can be set back.
         let last = Array(text(since).utf8)
         var lines: [Data] = [], old: Set<Int> = [], isLater = false, byTime = since > 0
@@ -271,8 +271,9 @@ enum Return {
         let worked = Step.isIn(lines), end = said.last?.time ?? since
         // Most turns end with a message, so only the last line that could be a step decides whether to look closer.
         let latest = worked ? lines.last { Step.isIn([$0]) }.flatMap { (Transcript.record($0)?["timestamp"] as? String).flatMap(milliseconds) } : nil
-        let goesOn = try latest.map { $0 > end } == true && !Step.all(in: session, from: end, to: .max, time: milliseconds).isEmpty
-        return (said, byTime, worked, goesOn)
+        return (said, byTime, worked, {
+            latest.map { $0 > end } == true && (try? Step.all(in: session, from: end, to: .max, time: milliseconds))?.isEmpty == false
+        })
     }
 
     // Sorted by time, but never against the order in which one session has them.
@@ -483,7 +484,7 @@ enum Return {
             // Work without a message after it has no end yet: the agent there is still at it, or the user stopped it. This is
             // told once, also when the messages before it are known.
             guard let last = said.last else {
-                if goesOn, !lost, open[other] != from {
+                if !lost, open[other] != from, goesOn() {
                     news.isOpen = true
                     news.lookups.append(id + "\(from):" + now)
                     news.references.append(mark + id + "\(from):" + now)
@@ -493,8 +494,9 @@ enum Return {
             lists.append(said)
             news.worked = news.worked || worked
             cover(to: last.time)
-            if goesOn { news.references.append(mark + id + "\(last.time):" + now) }
-            news.lookups.append(id + "\(start):" + (goesOn ? now : String(last.time)))
+            let isOpen = goesOn()
+            if isOpen { news.references.append(mark + id + "\(last.time):" + now) }
+            news.lookups.append(id + "\(start):" + (isOpen ? now : String(last.time)))
         }
         news.messages = merged(lists)
         return news

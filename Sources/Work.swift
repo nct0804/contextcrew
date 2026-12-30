@@ -113,7 +113,7 @@ struct Step {
             }
             return true
         }
-        if session.home.client == .claude, !calls.isEmpty, let data = Transcript.read(session.file) {
+        if session.home.client == .claude, first < .max, let data = Transcript.read(session.file) {
             // Of tools that ran side by side, only one call and one result are part of the conversation’s own line.
             let mark = Array(#""tool_result""#.utf8), use = marks[0], copy = Array(#""type":"api-request-blob""#.utf8)
             Transcript.backwards(data) { line in
