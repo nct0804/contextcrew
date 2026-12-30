@@ -2,8 +2,7 @@
 <p align="center"><strong>Different agents, same task.<br>Different accounts, same conversation.</strong></p>
 <p align="center">
   Move your work between Claude Code and Codex, or switch between accounts of either one.<br>
-  Pick up where you left off and keep typing. A native menu bar app for macOS.<br>
-  <sub>Windows and more agents will come later.</sub>
+  Pick up where you left off and keep typing. A native menu bar app for macOS.
 </p>
 
 <p align="center">
@@ -24,6 +23,18 @@
     <img alt="PayPal me" src="https://cdn.brandfetch.io/id-Wd4a4TS/theme/dark/id31tBizMM.svg?c=1dxbfHSJFAPEGdCLU4o5B" width="150" height="42">
   </a>
 </p>
+
+<h3 align="center">Coming next</h3>
+<table align="center">
+  <tr>
+    <td align="center" width="130"><a href="#roadmap"><img src="docs/brand/next/windows.svg" width="56" height="56" alt=""></a><br><strong>Windows</strong></td>
+    <td align="center" width="130"><a href="#roadmap"><img src="docs/brand/next/antigravity.png" width="56" height="56" alt=""></a><br><strong>Antigravity</strong></td>
+    <td align="center" width="130"><a href="#roadmap"><img src="docs/brand/next/opencode.png" width="56" height="56" alt=""></a><br><strong>OpenCode</strong></td>
+    <td align="center" width="130"><a href="#roadmap"><img src="docs/brand/next/hermes.png" width="56" height="56" alt=""></a><br><strong>Hermes</strong></td>
+  </tr>
+</table>
+<p align="center"><sub>Missing yours? <a href="https://github.com/nct0804/contextcrew/issues">Name it</a>.</sub></p>
+
 <p align="center">
   <a href="#install">Install</a> ·
   <a href="#switch-agents">Switch agents</a> ·
@@ -328,7 +339,7 @@ This early version is not notarized by Apple. Use the [one-line install](#instal
 <details>
 <summary><strong>Does it work on Windows or Linux, or with other agents?</strong></summary>
 
-Not yet. Today Contextcrew supports Claude Code and Codex on macOS 14 or later. Windows and more agents, starting with OpenCode and Antigravity, are planned for later and have no date yet. See the [roadmap](#roadmap).
+Not yet. Today Contextcrew supports Claude Code and Codex on macOS 14 or later. Windows and more agents, starting with Antigravity, OpenCode and Hermes, come next. They have no date yet. See the [roadmap](#roadmap).
 
 </details>
 
@@ -347,8 +358,8 @@ Something else? [Open an issue](https://github.com/nct0804/contextcrew/issues).
 - [x] Switch between accounts of the same agent, with usage and reset times
 - [ ] Remind you to hand over before usage runs out
 - [ ] Automatic checkpoints and shared project memory
-- [ ] Later: more agents, starting with OpenCode and Antigravity
-- [ ] Later: Windows
+- [ ] Next: Windows
+- [ ] Next: more agents, starting with Antigravity, OpenCode and Hermes
 
 ## How you can contribute
 
@@ -366,7 +377,7 @@ Issues are public. Please leave out sign-in files, account emails and private co
 
 Contextcrew is free and open source under the [MIT License](LICENSE). If it saves you time, you can support its development.
 
-Contextcrew is an independent project. It is not affiliated with or endorsed by OpenAI or Anthropic. Codex and Claude are trademarks of their owners.
+Contextcrew is an independent project. It is not affiliated with or endorsed by OpenAI, Anthropic or any other company named here. Product names and logos are trademarks of their owners.
 <p align="center">
   <a href="https://buymeacoffee.com/nct0804">
     <img alt="Buy Me a Coffee" src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" width="150" height="42">
@@ -376,3 +387,4 @@ Contextcrew is an independent project. It is not affiliated with or endorsed by 
     <img alt="PayPal me" src="https://cdn.brandfetch.io/id-Wd4a4TS/theme/dark/id31tBizMM.svg?c=1dxbfHSJFAPEGdCLU4o5B" width="150" height="42">
   </a>
 </p>
+<p align="center">Developed by <a href="https://github.com/nct0804">nct0804</a></p>
