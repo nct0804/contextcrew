@@ -287,3 +287,11 @@ Every experiment behind [the benchmark data](README.md), in the order it ran. Da
 **Result:** asked for the setting, Claude and Codex answered “unknown” in 4 of 4 calls without the change and named it in 4 of 4 with it. The added text shrank from 5,197 to 3,174 input tokens in Claude. This was one made-up answer, asked twice per agent.
 **In the background:** the installed build used 0.08 s of processor time in 64 s with the window closed, about 0.1% of a core, and 28 MB of memory. One measurement, a few seconds after the start.
 **Checks:** all tests pass. Before this change, on the build with the subagent view, all 16 scenarios passed and 300 of 300 local transcripts gave the same result as an independent reader.
+
+## E31. The same handoffs with 0.1.6 (30 Dec)
+
+**Question:** do the results of E27, measured with 0.1.5, still hold for 0.1.6?
+**Setup:** the code of both versions read the same 31 recorded test sessions (21 Codex, 10 Claude Code): the handoff, the text for the next message and the lookup. Then the Claude → Claude runs of E27 again with 0.1.6. [Data](data/handoff-compare-016.csv).
+**Result:** the text was the same, character for character, in all 31. All five runs were complete, 16 of 16 facts each. Median 17.5 s (19.6 s with 0.1.5), 1,553 tokens written (1,373), 5,545 not from the cache (5,061). Five runs are too few to call any of these a difference.
+**In the background:** the build before the version number changed used 21 s of processor time in its first 81 minutes, about 0.4% of a core, while agents were at work, and 41 MB of memory at the end. The 0.1% and 28 MB in E30 are from a quiet minute right after the start.
+**Not measured:** the two directions with Codex, because its workspace was out of credits.
