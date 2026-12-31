@@ -119,12 +119,13 @@ struct DesktopTests {
             return ClaudeWorkspace.Index(desktop: folder, scope: user + "." + org)
         }
         let a = try index("primary"), b = try index("secondary")
-        func add(_ source: ClaudeWorkspace.Index, in store: URL) throws -> String {
+        func add(_ source: ClaudeWorkspace.Index, in store: URL, model: String? = "test") throws -> String {
             let name = "local_" + UUID().uuidString
             let id = UUID().uuidString
-            let entry: [String:Any] = ["sessionId":name, "cliSessionId":id, "cwd":"/test", "originCwd":"/test",
-                                       "createdAt":1, "lastActivityAt":2, "model":"test", "title":"Test", "isArchived":false,
+            var entry: [String:Any] = ["sessionId":name, "cliSessionId":id, "cwd":"/test", "originCwd":"/test",
+                                       "createdAt":1, "lastActivityAt":2, "title":"Test", "isArchived":false,
                                        "permissionMode":"unsafe", "remoteMcpServersConfig":["private":"secret"]]
+            entry["model"] = model
             let directory = store.appendingPathComponent("example")
             try fm.createDirectory(at: directory, withIntermediateDirectories: true)
             try Data("transcript".utf8).write(to: directory.appendingPathComponent(id + ".jsonl"))
@@ -214,6 +215,14 @@ struct DesktopTests {
         _ = try add(b, in: local)
         let returned = try workspace.seed(a, from: [b])
         precondition(returned == 1)
+        // Claude Desktop saves no model for some sessions. They still belong in the other account's list.
+        let unnamed = try add(a, in: projects, model: nil)
+        let added = try workspace.seed(b, from: [a])
+        precondition(added == 1, "A session without a model was left out")
+        let bare = try JSONSerialization.jsonObject(with: Data(contentsOf: b.folder(create: false)!.appendingPathComponent(unnamed + ".json"))) as! [String:Any]
+        precondition(bare["model"] == nil && bare["title"] as? String == "Test")
+        let bareID = try b.continuationID(cliID: UUID(uuidString: bare["cliSessionId"] as! String)!, workspace: cwd)
+        precondition(bareID == unnamed)
         do {
             _ = try workspace.seed(.init(desktop: b.desktop, scope: a.scope), from: [a])
             preconditionFailure("Wrong organization accepted")

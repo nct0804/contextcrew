@@ -329,7 +329,7 @@ struct ClaudeWorkspace {
         let lastActivityAt: Int64
         let title: String
         let isArchived: Bool
-        let model: String
+        let model: String? // Claude Desktop leaves this out for some sessions.
         let recordKind: String?
     }
 

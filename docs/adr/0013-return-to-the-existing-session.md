@@ -128,7 +128,7 @@ This list is the whole list. A new finding is added only if it loses, repeats or
 2. Editing an earlier message in each desktop app. *Open. Tested with made-up transcripts and the command-line versions.*
 3. The hook with a downloaded copy of the app on macOS 14 and 26. On macOS 15.7 an app that is not notarized ran this way, although it was marked as downloaded. *Open.*
 4. Returning to a Claude Desktop session that is already running. *Done in [E29](../../benchmarks/EXPERIMENTS.md).*
-5. Two accounts per agent in the real apps, including a switch between two updates. *Open.*
+5. Two accounts per agent in the real apps. *Done: Codex accounts in daily use, and a second Claude account added on 31 December, which kept every conversation. A switch between two updates of one task was not checked separately.*
 6. A longer real task with file changes on both sides. *Done in E29.*
 
 ## Alternatives
