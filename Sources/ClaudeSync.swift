@@ -443,11 +443,14 @@ private struct ClaudeSession {
 
     func run() async -> String {
         let key = ClaudeSync.key(account.id, scope)
-        var saved = UserDefaults.standard.data(forKey: key).flatMap {
-            try? JSONDecoder().decode(ClaudeReading.self, from: $0)
-        } ?? ClaudeReading()
+        func stored() -> ClaudeReading {
+            UserDefaults.standard.data(forKey: key).flatMap { try? JSONDecoder().decode(ClaudeReading.self, from: $0) } ?? ClaudeReading()
+        }
+        var saved = stored()
         func save(_ reading: ClaudeReading) -> Bool {
             guard valid() else { return false }
+            // The plugin or Claude Code may have brought newer usage while this waited for the window.
+            saved = stored()
             saved.include(reading)
             guard let data = try? JSONEncoder().encode(saved), valid() else { return false }
             UserDefaults.standard.set(data, forKey: key)
@@ -613,7 +616,9 @@ final class ClaudeSync: ObservableObject {
         guard trusted() else {
             if mode == .observe { updated(); return }
             needsPermission = true
-            message = "Turn on Contextcrew in Accessibility settings to sync Claude’s email and usage. If it is already on, remove it there and try again."
+            message = mode == .signIn
+                ? "Account added. Its email appears after your first message in Claude Code. To see it now, turn on Contextcrew in Accessibility settings."
+                : "Turn on Contextcrew in Accessibility settings to sync Claude’s email and usage. If it is already on, remove it there and try again."
             updated()
             // Only a click on Open and sync may show the system prompt, never
             // automatic sign-in, scheduled refreshes or retries.

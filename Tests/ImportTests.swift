@@ -11,6 +11,8 @@ enum ImportTests {
         try storesClaudeSessions(at: root.appendingPathComponent("claude import"))
         try findsClaude(at: root.appendingPathComponent("tools"))
         try readsClaudeCodeUsage(at: root.appendingPathComponent("code usage"))
+        try readsAnotherClaudeAccount(at: root.appendingPathComponent("second account"))
+        try keepsReportedUsage(at: root.appendingPathComponent("reports"))
         try readsOnlyChangedFiles(at: root.appendingPathComponent("rescan"))
         print("Codex import transcripts, Claude sessions, onward handoffs, importer replies and the waiting prompt passed")
     }
@@ -291,6 +293,121 @@ enum ImportTests {
         ClaudeSync.save(first!, for: id)
         let saved = try JSONDecoder().decode(ClaudeReading.self, from: UserDefaults.standard.data(forKey: key)!)
         check(saved.email == "a@example.org" && saved.sampled == Date(timeIntervalSince1970: 6000) && saved.short?.used == 50)
+    }
+
+    // An added account has its own folder. Its name must show before it has any usage, and its usage must come from there.
+    // What Claude Code tells the plugin after a reply.
+    private static func keepsReportedUsage(at root: URL) throws {
+        let folder = root.appendingPathComponent("Usage"), home = root.appendingPathComponent("home")
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        let user = "aaaaaaaa-0000-4000-8000-000000000001", other = "aaaaaaaa-0000-4000-8000-000000000002"
+        let group = "bbbbbbbb-0000-4000-8000-000000000001"
+        try Data(#"{"oauthAccount":{"accountUuid":"\#(user)","organizationUuid":"\#(group)","organizationType":"claude_pro","emailAddress":"a@example.org"}}"#.utf8)
+            .write(to: ClaudeCodeUsage.file(in: home))
+        // 2027-01-01 12:00 UTC
+        let now = Date(timeIntervalSince1970: 1_798_804_800)
+        let report = #"[{"kind":"five_hour","percentUsed":41.5,"resetsAt":"2027-01-01T14:00:00.000Z"},{"kind":"seven_day","percentUsed":6,"resetsAt":"2027-01-06T02:00:00Z"},{"kind":"spend_limit","percentUsed":120}]"#
+        func keep(_ text: String = report, _ environment: [String: String] = [:], at date: Date = now) {
+            ClaudeCodeUsage.keep(Data(text.utf8), environment: environment, home: home, in: folder, now: date)
+        }
+        func scopes() -> Set<String> { Set(ClaudeCodeUsage.reported(in: folder).map(\.scope)) }
+        check(scopes().isEmpty, "There is no folder yet.")
+
+        // Nothing is kept when the account is not certain or there is no usage.
+        let desktop = ["CLAUDE_CODE_ACCOUNT_UUID": other, "CLAUDE_CODE_ORGANIZATION_UUID": group]
+        for name in ["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY"] { keep(report, [name: "sample"]) }
+        keep(report, ["CLAUDE_CONFIG_DIR": root.appendingPathComponent("nobody").path])
+        keep(report, ["CLAUDE_CODE_ACCOUNT_UUID": "../../" + other, "CLAUDE_CODE_ORGANIZATION_UUID": group])
+        keep(report, ["CLAUDE_CODE_ACCOUNT_UUID": other])
+        keep(report, ["CLAUDE_CODE_ORGANIZATION_UUID": group])
+        keep(report, desktop.merging(["CLAUDE_CODE_CHILD_SESSION": "1"]) { $1 })
+        keep(report, ["CLAUDE_CODE_CHILD_SESSION": "1"])
+        for text in ["", "{}", "[]", #"[{"kind":"spend_limit","percentUsed":3}]"#, #"[{"kind":"five_hour","percentUsed":-1}]"#] { keep(text) }
+        check(scopes().isEmpty, "\(scopes())")
+
+        keep()
+        let first = ClaudeCodeUsage.reported(in: folder)
+        check(first.count == 1 && first[0].scope == user + "." + group && first[0].reading.sampled == now)
+        check(first[0].reading.short?.used == 42 && first[0].reading.short?.reset == now.addingTimeInterval(7200))
+        check(first[0].reading.weekly?.used == 6 && first[0].reading.plan == "Pro" && first[0].reading.email == "a@example.org")
+
+        // Claude Desktop names the account of its session, which can differ from the one in the folder.
+        keep(report, desktop.merging(["CLAUDE_CONFIG_DIR": home.path]) { $1 })
+        check(scopes() == [user + "." + group, other + "." + group])
+        let second = ClaudeCodeUsage.reported(in: folder).first { $0.scope.hasPrefix(other) }
+        check(second?.reading.short?.used == 42 && second?.reading.email == nil && second?.reading.plan == nil, "The name of another account is not used.")
+
+        // A window that has ended since says nothing, and more than all is all.
+        keep(#"[{"kind":"five_hour","percentUsed":80,"resetsAt":"2027-01-01T11:00:00Z"},{"kind":"seven_day","percentUsed":104}]"#)
+        let later = ClaudeCodeUsage.reported(in: folder).first { $0.scope.hasPrefix(user) }
+        check(later?.reading.short == nil && later?.reading.weekly?.used == 100)
+
+        let id = UUID().uuidString, key = ClaudeSync.key(id, second!.scope)
+        defer { UserDefaults.standard.removeObject(forKey: key) }
+        ClaudeSync.save(second!, for: id)
+        var card = Usage(short: Limit(0), weekly: Limit(0), sampled: now.addingTimeInterval(-3600), scope: second!.scope)
+        try JSONDecoder().decode(ClaudeReading.self, from: UserDefaults.standard.data(forKey: key) ?? Data()).apply(to: &card)
+        check(card.short?.used == 42 && card.weekly?.used == 6 && card.sampled == now, "The card shows the report and its time.")
+    }
+
+    private static func readsAnotherClaudeAccount(at root: URL) throws {
+        let manager = FileManager.default, home = root.appendingPathComponent("profile"), file = ClaudeCodeUsage.file(in: home)
+        try manager.createDirectory(at: home, withIntermediateDirectories: true)
+        check(file.deletingLastPathComponent().path == home.path && ClaudeCodeUsage.file(in: nil) == ClaudeCodeUsage.standardFile)
+        func account(_ user: String, _ mail: String) -> String {
+            #""oauthAccount":{"accountUuid":"\#(user)","organizationUuid":"B","organizationType":"claude_pro","emailAddress":"\#(mail)"}"#
+        }
+        func write(_ text: String) throws { try Data(text.utf8).write(to: file, options: .atomic) }
+        check(ClaudeCodeUsage.identity(file) == nil)
+        try write("{" + account("Y", "") + "}")
+        check(ClaudeCodeUsage.identity(file)?.reading.email == nil, "An empty address is not a name.")
+        try write("{" + account("Y", "b@example.org") + "}")
+        check(ClaudeCodeUsage.read(file) == nil, "There is no usage yet.")
+        let identity = ClaudeCodeUsage.identity(file)
+        check(identity?.scope == "Y.B" && identity?.reading.email == "b@example.org" && identity?.reading.plan == "Pro")
+
+        let id = UUID().uuidString, key = ClaudeSync.key(id, "Y.B")
+        defer { UserDefaults.standard.removeObject(forKey: key) }
+        func saved() throws -> ClaudeReading { try JSONDecoder().decode(ClaudeReading.self, from: UserDefaults.standard.data(forKey: key) ?? Data()) }
+        ClaudeSync.save(identity!, for: id)
+        try check(saved().email == "b@example.org" && saved().plan == "Pro" && saved().sampled == nil)
+        // The history of Claude Desktop stays, and only the name and plan are added.
+        var desktop = Usage(short: Limit(3), weekly: Limit(4), sampled: Date(timeIntervalSince1970: 50), scope: "Y.B")
+        try saved().apply(to: &desktop)
+        check(desktop.email == "b@example.org" && desktop.planName == "Pro" && desktop.short?.used == 3 && desktop.weekly?.used == 4)
+        UserDefaults.standard.set(try JSONEncoder().encode(ClaudeReading(email: "seen@example.org")), forKey: key)
+        ClaudeSync.save(identity!, for: id)
+        try check(saved().email == "seen@example.org" && saved().plan == "Pro", "What Claude Desktop showed stays.")
+
+        // A stand-in for Claude Code. Like the real one, it uses the folder it is given and does nothing without a sign-in.
+        let tool = root.appendingPathComponent("claude"), calls = root.appendingPathComponent("calls")
+        let usage = #","cachedUsageUtilization":{"accountUuid":"Y","fetchedAtMs":7000000,"utilization":{"five_hour":{"utilization":11},"seven_day":{"utilization":2}}}"#
+        try """
+        #!/bin/sh
+        printf '%s|%s\\n' "$CLAUDE_CONFIG_DIR" "$*" >> '\(calls.path)'
+        [ ! -f "$CLAUDE_CONFIG_DIR/login" ] || printf '%s' '{\(account("Y", "b@example.org") + usage)}' > "$CLAUDE_CONFIG_DIR/.claude.json"
+        """.write(to: tool, atomically: true, encoding: .utf8)
+        try manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: tool.path)
+        check(ClaudeCodeUsage.refresh(for: ["Y.B"], home: home, executable: tool) == nil, "Without a sign-in there is no usage.")
+        let called = try String(contentsOf: calls, encoding: .utf8)
+        check(called.hasPrefix(home.path + "|") && called.contains("/usage"), "Claude Code is asked in the account’s own folder.")
+        try Data().write(to: home.appendingPathComponent("login"))
+        let fresh = ClaudeCodeUsage.refresh(for: ["Y.B"], home: home, executable: tool)
+        check(fresh?.reading.short?.used == 11 && fresh?.reading.weekly?.used == 2)
+        ClaudeSync.save(fresh!, for: id)
+        try check(saved().short?.used == 11 && saved().plan == "Pro")
+
+        let now = Date(timeIntervalSince1970: 10_000), old = Usage(short: Limit(1), sampled: now.addingTimeInterval(-600), scope: "A.B")
+        let new = Usage(short: Limit(2), sampled: now.addingTimeInterval(-10), scope: "A.B")
+        var free = Usage(scope: "C.D")
+        free.plan = "Free"
+        let counts = MenuApp.refreshCounts([(new, old), (new, new), (old, old), (free, free), (Usage(), nil), (nil, nil)], now: now)
+        check(counts.updated == 1 && counts.outdated == 3, "An account that cannot be read has no current usage: \(counts)")
+        check(MenuApp.refreshResult(updated: 0, outdated: 0, of: 4) == "Claude readings are up to date.")
+        check(MenuApp.refreshResult(updated: 1, outdated: 0, of: 4) == "New readings for 1 of 4 Claude accounts.")
+        check(MenuApp.refreshResult(updated: 0, outdated: 1, of: 4).hasPrefix("No current usage for 1 of 4."),
+              "A current account must not hide an outdated one.")
+        check(MenuApp.refreshResult(updated: 1, outdated: 1, of: 4).contains("No current usage for 1 of 4."))
     }
 
     private static func findsClaude(at root: URL) throws {

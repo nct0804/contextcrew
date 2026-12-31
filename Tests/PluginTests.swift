@@ -146,13 +146,13 @@ enum PluginTests {
     // MARK: Parts
 
     private static func keepsTheFilesFixed() {
-        // Codex asks every user again when one byte of its plugin changes. Never adjust these sums to a change after the
-        // first release.
+        // Codex asks every user again when one byte of its plugin changes. Never adjust its sums to a change after the
+        // first release. Claude Code does not ask, so its files may change on purpose.
         let sums = PluginFiles.all.mapValues { SHA256.hash(data: Data($0.utf8)).map { String(format: "%02x", $0) }.joined().prefix(16) }
         precondition(sums == PluginTests.sums, "\(sums)")
-        for (path, text) in PluginFiles.all {
+        for (path, text) in PluginFiles.all where path.hasSuffix(".json") {
             let json = try! JSONSerialization.jsonObject(with: Data(text.utf8)) as! [String: Any]
-            guard path.hasSuffix("hooks.json") else { continue }
+            guard path.hasSuffix("/hooks.json") else { continue }
             let groups = (json["hooks"] as! [String: [[String: Any]]])["UserPromptSubmit"]!
             let hook = (groups[0]["hooks"] as! [[String: Any]])[0]
             let client = path.hasPrefix("codex") ? "codex" : "claude"
@@ -160,7 +160,10 @@ enum PluginTests {
                          + "[ -x \"$h\" ] && \"$h\" \(client) 2>/dev/null; exit 0'")
             precondition(hook["timeout"] as? Int == 5 && hook["args"] == nil)
         }
-        precondition(PluginFiles.all.count == 6 && Return.link.lastPathComponent == "hook")
+        let module = PluginFiles.all["claude/contextcrew/hooks/usage.js"]!
+        precondition(module.contains("[ -x \"$h\" ] && \"$h\" usage 2>/dev/null; exit 0") && PluginFiles.all["claude/contextcrew/hooks/usage.json"]!.contains("\"./usage.js\"")
+                     && PluginFiles.all["claude/contextcrew/hooks/usage.json"]!.contains("\"hooks\": {}"), "Older versions report an error without it.")
+        precondition(PluginFiles.all.count == 8 && Return.link.lastPathComponent == "hook")
     }
 
     private static func stopsSlowPrograms(at root: URL) throws {
@@ -261,9 +264,11 @@ enum PluginTests {
         precondition(mac.calls("codex") == ["plugin marketplace add " + source + "codex", "plugin add " + id, "app-server"], "\(mac.calls("codex"))")
         for (path, text) in PluginFiles.all { precondition(mac.text("Contextcrew/Plugins/" + path) == text) }
 
+        try mac.write("{}", to: "Contextcrew/Usage/a.json")
         await plugins.turnOff()
         precondition(!plugins.isOn && plugins.states == [.codex: .off, .claude: .off] && plugins.turnedOn(.claude) == nil)
         precondition(!fm.fileExists(atPath: mac.link.path) && !fm.fileExists(atPath: source))
+        precondition(!fm.fileExists(atPath: mac.machine.folder.path + "/Usage"), "What the plugin wrote goes with it.")
         precondition(!mac.text("claude/settings.json").contains("contextcrew") && mac.text("codex/config.toml") == config, settings)
         // With nothing left behind, the next start asks no program.
         mac.forgetCalls()
@@ -610,8 +615,10 @@ enum PluginTests {
         precondition(plugins.states[.codex] == .waiting)
         // Uninstalled before turning off. The rest is removed if the agent comes back.
         mac.codexInstalled = false
+        try mac.write("{}", to: "Contextcrew/Usage/a.json")
         await plugins.turnOff()
         precondition(plugins.states == [.codex: .off, .claude: .off] && mac.text("codex/config.toml").contains(id))
+        precondition(!fm.fileExists(atPath: mac.machine.folder.path + "/Usage"), "An agent that keeps the plugin does not keep these.")
         mac.codexInstalled = true
         let later = mac.plugins()
         later.start()
@@ -621,8 +628,10 @@ enum PluginTests {
 
     private static let sums: [String: String.SubSequence] = [
         "claude/.claude-plugin/marketplace.json": "275e21dea045942c",
-        "claude/contextcrew/.claude-plugin/plugin.json": "1b077723f2f4a156",
+        "claude/contextcrew/.claude-plugin/plugin.json": "9df20bf3a0d681ce",
         "claude/contextcrew/hooks/hooks.json": "86d0e5465db40718",
+        "claude/contextcrew/hooks/usage.json": "e25d62237e41b350",
+        "claude/contextcrew/hooks/usage.js": "631d2373142eb655",
         "codex/.agents/plugins/marketplace.json": "aa0dfaadf881a1d8",
         "codex/plugins/contextcrew/.codex-plugin/plugin.json": "402c4b83521c376b",
         "codex/plugins/contextcrew/hooks/hooks.json": "e44646c44767a5ce",

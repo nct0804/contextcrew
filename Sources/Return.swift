@@ -667,6 +667,10 @@ enum Return {
             exit(0)
         }
         alarm(3)
+        if Array(arguments) == ["usage"] {
+            ClaudeCodeUsage.keep((try? FileHandle.standardInput.read(upToCount: 65_536)) ?? Data(), environment: ProcessInfo.processInfo.environment)
+            exit(0)
+        }
         if arguments.count == 1, let client = arguments.first.flatMap(Client.init(rawValue:)),
            let reply = reply(to: FileHandle.standardInput.readDataToEndOfFile(), client: client, tasks: TaskStore.standardFile, homes: homes()) {
             try? FileHandle.standardOutput.write(contentsOf: reply)

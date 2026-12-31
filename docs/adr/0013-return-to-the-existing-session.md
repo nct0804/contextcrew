@@ -22,7 +22,7 @@ Without the plugin, handoffs work as they do today.
    > **Keep using the same two conversations?**
    > Contextcrew can go back to your Codex conversation and bring along what’s new from Claude.
    >
-   > This adds a small plugin to Claude Code and Codex. It runs when you send a message, and only adds something in linked conversations.
+   > This adds a small plugin to Claude Code and Codex. It only adds something to messages in linked conversations. In Claude Code, it also reads your usage limits for Contextcrew.
    >
    > **Set up** · **Not now**
 
@@ -73,7 +73,8 @@ The hook is one fixed line:
 
 It names its own shell because the user’s may be one that cannot read this line, such as fish. `hook` is a link to the app’s own executable, renewed each time the app starts. It exists only while the setting is on, so turning it off works at once even if an agent refuses to remove the plugin. Called this way, the executable answers and exits before it creates any window or reads accounts.
 
-- **Fixed from the first release.** Codex asks for approval again when any byte of the plugin changes, but not when the app behind it does. A test pins the plugin’s files.
+- **Fixed from the first release for Codex.** Codex asks for approval again when any byte of the plugin changes, but not when the app behind it does. A test pins the plugin’s files. Claude Code does not ask again and reads its files from Contextcrew’s folder, so those may change.
+- **Usage in Claude Code (31 December 2026).** The Claude plugin has a second part, `usage.js`. It listens to `session.measure`, the event with which Claude Code tells plugins the limits that came with its last reply, and hands them to the same link with the word `usage`. The app’s executable saves them with the account, the organization and the time. The account is the one Claude Desktop names for its session, otherwise the one in the settings folder. Nothing is saved when the account is not certain: with a key or token from the environment, or when another Claude Code session started this one, because it inherits that session’s account name but can use its own login.
 - **It never blocks a message.** It always exits with 0 and has five seconds. With the app in the Trash or its data removed, messages go through and nothing is shown.
 - **Installed through the agents’ own commands**, `claude plugin` and `codex plugin`, from a folder in Contextcrew’s data. Contextcrew does not edit their settings files, and stops with an explanation if one is locked or damaged. The commands send no usage data.
 - **One copy per settings folder.** Codex accounts share one folder, so one copy and one approval are enough. Each added Claude account has its own (0008), so the plugin is installed there too, also when an account is added later. If one account lacks it, the state in Settings names that account.

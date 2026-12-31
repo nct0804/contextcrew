@@ -6,19 +6,23 @@ import os
 enum SessionActivity: Equatable, Sendable {
     case running, idle, unknown
 
-    static func read(_ session: LocalSession) -> Self {
-        read(session, claudeDefault: SessionHome.standard(for: .claude), now: Date(), codexAlive: codexProcessAlive)
+    static func read(_ session: LocalSession) -> Self { reader()(session) }
+
+    // Looks at the accounts once, however many sessions are read with it. Do not keep it: the states are those of now.
+    static func reader() -> @Sendable (LocalSession) -> Self {
+        let states = claudeStates(in: Return.homes().filter { $0.client == .claude }.map(\.directory))
+        return { read($0, claude: states, now: Date(), codexAlive: codexProcessAlive) }
     }
 
     // The defaults above are parameters here so tests only touch fixtures.
-    static func read(_ session: LocalSession, claudeDefault: URL, now: Date,
+    static func read(_ session: LocalSession, claude states: ClaudeStates, now: Date,
                      codexAlive: () -> Bool) -> Self {
         // Codex only compresses finished sessions, and their bytes hold no readable turn.
         if session.compressed { return .idle }
         guard let transcript = openRegular(session.file) else { return .unknown }
         defer { try? transcript.handle.close() }
         switch session.home.client {
-        case .claude: return claude(session, fallback: claudeDefault)
+        case .claude: return claude(session, among: states)
         case .codex: return codex(transcript, at: session.file, now: now, alive: codexAlive)
         }
     }
@@ -52,31 +56,47 @@ enum SessionActivity: Equatable, Sendable {
         return windows.count == 1 ? windows.first : nil
     }
 
+    // What the live Claude Code processes say about their sessions.
+    struct ClaudeStates: Sendable {
+        fileprivate(set) var folders = Set<String>()
+        fileprivate(set) var sessions: [UUID:[SessionActivity]] = [:]
+    }
+
     // Claude Code writes <config dir>/sessions/<pid>.json while it is alive. "waiting" is a
     // prompt in the middle of a turn. "shell" means the turn is over and only a background
     // command is left, which may run forever, so it does not hold a continuation.
     // A dead or reused pid proves nothing about the turn.
-    private static func claude(_ session: LocalSession, fallback: URL) -> Self {
-        var idle = false, unrecognized = false
-        var seen = Set<String>()
-        for home in [session.home.directory, fallback] {
+    static func claudeStates(in homes: [URL]) -> ClaudeStates {
+        var states = ClaudeStates()
+        for home in homes {
             let directory = home.appendingPathComponent("sessions")
-            guard seen.insert(directory.resolvingSymlinksInPath().path).inserted,
-                  let names = try? FileManager.default.contentsOfDirectory(atPath: directory.path) else { continue }
-            for name in names where name.hasSuffix(".json") && Int32(name.dropLast(5)) != nil {
+            guard states.folders.insert(directory.resolvingSymlinksInPath().path).inserted else { continue }
+            for name in Transcript.names(directory) where name.hasSuffix(".json") && Int32(name.dropLast(5)) != nil {
                 guard let file = openRegular(directory.appendingPathComponent(name)), file.size <= 64 * 1_024,
                       let data = try? file.handle.read(upToCount: 64 * 1_024),
                       let record = try? JSONDecoder().decode(ClaudeProcess.self, from: data),
-                      UUID(uuidString: record.sessionId) == session.uuid,
+                      let id = UUID(uuidString: record.sessionId),
                       isSameProcess(record.pid, procStart: record.procStart) else { continue }
-                switch record.status {
-                case "busy", "waiting": return .running
-                case "idle", "shell": idle = true
-                default: unrecognized = true
+                let state: Self = switch record.status {
+                case "busy", "waiting": .running
+                case "idle", "shell": .idle
+                default: .unknown
                 }
+                states.sessions[id, default: []].append(state)
             }
         }
-        return idle && !unrecognized ? .idle : .unknown
+        return states
+    }
+
+    // Accounts share their transcripts, so a session listed in one folder may be running in the folder of another account.
+    private static func claude(_ session: LocalSession, among known: ClaudeStates) -> Self {
+        var states = known.sessions[session.uuid] ?? []
+        let own = session.home.directory
+        if !known.folders.contains(own.appendingPathComponent("sessions").resolvingSymlinksInPath().path) {
+            states += claudeStates(in: [own]).sessions[session.uuid] ?? []
+        }
+        if states.contains(.running) { return .running }
+        return !states.isEmpty && !states.contains(.unknown) ? .idle : .unknown
     }
 
     // procStart is the process start time in UTC, as `ps -o lstart` prints it. If the format
@@ -226,16 +246,17 @@ enum SessionActivity: Equatable, Sendable {
     @Published private(set) var pending: [URL:Pending] = [:]
     @Published private(set) var activity: [URL:SessionActivity] = [:]
 
-    private let reader: @Sendable (LocalSession) -> SessionActivity
+    // Makes a new reader for each look.
+    private let reader: @Sendable () -> @Sendable (LocalSession) -> SessionActivity
     private let now: () -> Date
     private let interval: Duration
     // Requests that can still be cancelled: everything whose action hasn't started.
     private var waiting: [URL:(token: UUID, task: Task<Void, Error>)] = [:]
     private var performing = false
 
-    init(read: @escaping @Sendable (LocalSession) -> SessionActivity = { SessionActivity.read($0) },
+    init(reader: @escaping @Sendable () -> @Sendable (LocalSession) -> SessionActivity = { SessionActivity.reader() },
          now: @escaping () -> Date = { Date() }, interval: Duration = .seconds(2)) {
-        reader = read
+        self.reader = reader
         self.now = now
         self.interval = interval
     }
@@ -243,7 +264,8 @@ enum SessionActivity: Equatable, Sendable {
     func refresh(_ sessions: [LocalSession], partial: Bool = false) async {
         let reader = self.reader
         let read = await Task.detached(priority: .utility) {
-            Dictionary(sessions.map { ($0.id, reader($0)) }, uniquingKeysWith: { first, _ in first })
+            let read = reader()
+            return Dictionary(sessions.map { ($0.id, read($0)) }, uniquingKeysWith: { first, _ in first })
         }.value
         guard !Task.isCancelled else { return }
         if partial {
@@ -320,7 +342,7 @@ enum SessionActivity: Equatable, Sendable {
 
     private func fresh(_ session: LocalSession) async -> SessionActivity {
         let reader = self.reader
-        let state = await Task.detached(priority: .userInitiated) { reader(session) }.value
+        let state = await Task.detached(priority: .userInitiated) { reader()(session) }.value
         activity[session.id] = state
         return state
     }

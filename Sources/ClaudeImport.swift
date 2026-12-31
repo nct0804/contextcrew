@@ -107,13 +107,16 @@ enum ClaudeImport {
     }
 
     // Runs one command that Claude Code handles itself. Returns whether it succeeded in time.
-    static func launch(_ executable: URL, _ arguments: [String], in folder: URL, timeout: TimeInterval) throws -> Bool {
+    static func launch(_ executable: URL, _ arguments: [String], in folder: URL, home: URL? = nil, timeout: TimeInterval) throws -> Bool {
         let process = Process()
         process.executableURL = executable
         // Safe mode leaves out the user’s hooks, plugins and connectors, which these commands don’t need.
         process.arguments = ["-p", "--output-format", "json", "--safe-mode", "--strict-mcp-config"] + arguments
         process.currentDirectoryURL = folder
-        process.environment = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("CLAUDE") && !$0.key.hasPrefix("ANTHROPIC") }
+        var environment = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("CLAUDE") && !$0.key.hasPrefix("ANTHROPIC") }
+        // Without a home folder, Claude Code uses its standard one.
+        if let home { environment[Client.claude.configKey] = home.path }
+        process.environment = environment
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice

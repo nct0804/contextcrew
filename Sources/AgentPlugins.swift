@@ -126,7 +126,7 @@ import AppKit
         let works = fm.isExecutableFile(atPath: link.path)
         guard renew || !works else { return nil }
         do {
-            if let app = machine.app, fm.isExecutableFile(atPath: app.path), !Self.isTemporary(app) {
+            if let app = machine.app, fm.isExecutableFile(atPath: app.path), !Launch.isTemporary(app) {
                 if (try? fm.destinationOfSymbolicLink(atPath: link.path)) != app.path {
                     try fm.createDirectory(at: machine.folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
                     // In one step, because an agent may be using the link right now.
@@ -145,12 +145,6 @@ import AppKit
 
     private func removeLink() { unlink(link.path) }
 
-    // macOS runs a downloaded app from a changing place until it is moved, and a disk image goes away.
-    private static func isTemporary(_ app: URL) -> Bool {
-        app.path.contains("/AppTranslocation/")
-            || (try? app.resourceValues(forKeys: [.volumeIsReadOnlyKey]))?.volumeIsReadOnly == true
-    }
-
     // MARK: Adding, reading and removing
 
     private func settle(repair: Bool) async {
@@ -167,7 +161,11 @@ import AppKit
         async let codex: Void = settle(.codex, homes.filter { $0.client == .codex }, repair: repair)
         async let claude: Void = settle(.claude, homes.filter { $0.client == .claude }, repair: repair)
         _ = await (codex, claude)
-        if !isOn, places.isEmpty { try? FileManager.default.removeItem(at: source) }
+        if !isOn {
+            if places.isEmpty { try? FileManager.default.removeItem(at: source) }
+            // Also if an agent keeps the plugin.
+            try? FileManager.default.removeItem(at: machine.folder.appendingPathComponent(ClaudeCodeUsage.reports.lastPathComponent))
+        }
     }
 
     private func settle(_ client: Client, _ homes: [SessionHome], repair: Bool) async {
@@ -581,8 +579,9 @@ extension AgentPlugins {
 
 // MARK: - The files
 
-// Fixed for good: Codex asks every user to approve the hook again if one byte of its plugin changes, even a space or the
-// version. Change what the app does behind the link instead.
+// The files for Codex are fixed for good: it asks every user to approve the hook again if one byte of its plugin changes,
+// even a space or the version. Change what the app does behind the link instead. Claude Code reads its files from this
+// folder and does not ask again.
 enum PluginFiles {
     static let name = "contextcrew"
     static let id = "contextcrew@contextcrew"
@@ -607,8 +606,37 @@ enum PluginFiles {
         "claude/contextcrew/.claude-plugin/plugin.json": #"""
         {
           "name": "contextcrew",
-          "version": "1.0.0",
-          "description": "Keeps conversations you linked with Contextcrew up to date. Runs when you send a message."
+          "version": "1.1.0",
+          "description": "Keeps conversations you linked with Contextcrew up to date, and passes your usage limits to Contextcrew on this Mac. Runs when you send a message and after a reply.",
+          "hooks": "./hooks/usage.json"
+        }
+
+        """#,
+        // Claude Code runs a module from 2.1.287 on, and 2.1.286 in Claude Desktop. It has a file of its own, so that an
+        // earlier version cannot stumble over it in the one with the hook. The empty "hooks" keeps versions such as
+        // 2.1.240 from reporting a load error.
+        "claude/contextcrew/hooks/usage.json": #"""
+        {
+          "hooks": {},
+          "modules": ["./usage.js"]
+        }
+
+        """#,
+        "claude/contextcrew/hooks/usage.js": #"""
+        // Tells Contextcrew on this Mac how much of your limits is used. It sends nothing anywhere else.
+        const pass = 'h="$HOME/Library/Application Support/Contextcrew/hook"; [ -x "$h" ] && "$h" usage 2>/dev/null; exit 0'
+
+        export function register(on) {
+          on('session.measure', async ($, e, next) => {
+            const result = await next(e)
+            try {
+              if (Array.isArray(e.rateLimits) && e.rateLimits.length > 0) {
+                const limits = e.rateLimits.map(({ kind, percentUsed, resetsAt }) => ({ kind, percentUsed, resetsAt }))
+                await $.process.run(['/bin/sh', '-c', pass], { cwd: '/', stdin: JSON.stringify(limits), timeoutMs: 5000 })
+              }
+            } catch {}
+            return result
+          })
         }
 
         """#,

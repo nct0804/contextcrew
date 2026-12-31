@@ -129,7 +129,7 @@ Each account shows how much of its 5-hour and weekly limits is used and when the
 
 - Switching Codex accounts also changes the login of the Codex command line. The login of the Claude Code command line stays as it is.
 - On the Claude side, this covers **Claude Code** only, because it stores conversations on your Mac. Claude Chat, chats on the web and cloud projects stay with their own account.
-- Usage can be cached or estimated. The Claude account your Claude Code is signed in to updates by itself. For a full reading of another Claude account, choose **Open and sync** and allow Accessibility access when asked.
+- Usage can be cached or estimated. The Claude account your Claude Code is signed in to updates by itself. An added Claude account shows its email and plan by itself. Its usage updates after each reply in Claude Code while **Keep linked conversations up to date** is on. Without that, choose **Open and sync** and allow Accessibility access when asked.
 
 ## Private by design
 
@@ -183,6 +183,12 @@ curl -fsSL https://raw.githubusercontent.com/nct0804/contextcrew/main/install.sh
 It downloads the latest release, checks it, puts Contextcrew in **Applications** and opens it. To update later, quit Contextcrew and run the line again.
 
 This early version is not notarized by Apple, and macOS does not warn you about that when an app is installed this way. You can read [the script](install.sh) first.
+
+Your agent can do this too. Send it this:
+
+> Install Contextcrew on my Mac by running the one-line install from https://github.com/nct0804/contextcrew.
+
+The app is then ready to use. Three things stay off until you turn them on yourself, because they change your other apps or your Mac: the plugin that [keeps linked conversations up to date](docs/guide.md#keep-using-the-same-two-conversations), **Open at login** and Accessibility access.
 
 ### Install by hand
 
@@ -310,7 +316,7 @@ Contextcrew has no server and no analytics. It asks the Codex and Claude softwar
 <details>
 <summary><strong>Why does it ask for Accessibility access?</strong></summary>
 
-To read the email and usage shown in Claude Desktop, after you add an account or choose **Open and sync**. Moving conversations and switching accounts work without it.
+Only to read the email and usage shown in Claude Desktop when you choose **Open and sync**, or right after you add an account. You can leave it off: moving conversations and switching accounts work without it. An account’s email appears after its first message in Claude Code, and its usage too while **Keep linked conversations up to date** is on.
 
 </details>
 
