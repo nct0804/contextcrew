@@ -130,8 +130,8 @@ Every experiment behind [the benchmark data](README.md), in the order it ran. Da
 **Question:** does a Codex conversation really continue after an account switch, or does it start over?
 **Setup:** read only, on one Mac’s real Codex history. Transcripts do not name the account, but they record when the weekly limit resets, and that time differs per account. A second reset time that appears while the first window is still open means another account answered in the same conversation. Subagent runs, `codex exec` runs, forks and transcripts with more than one header were left out. Script: [account_switches.py](scripts/account_switches.py). The conversation in the figure is in `account-switches.csv`.
 **Result:** of 16 main conversations that qualified, 7 continued under another account, with 22 account changes in total. 4 of them returned to an account used earlier. Separately, the app’s own check confirmed 6 saved sign-ins for 5 different accounts without changing them.
-**Limits:** the account is inferred from the reset time, and the transcripts do not say which tool made each switch. No answers were graded. Claude is not covered: only one Claude account was available, so switching there has been tested with sample data only.
-**Decision:** the README says "same conversation" for accounts and states that Claude switching is untested with two real accounts.
+**Limits:** the account is inferred from the reset time, and the transcripts do not say which tool made each switch. No answers were graded. Claude is not covered here, see [E33](#e33-a-second-real-claude-account-31-dec).
+**Decision:** the README says "same conversation" for accounts.
 
 ## E20. One session per agent, without clicking again (25 Dec)
 
@@ -271,8 +271,6 @@ Every experiment behind [the benchmark data](README.md), in the order it ran. Da
 
 ## Open questions
 
-- Switch between two real Claude accounts and check that a Claude Code conversation resumes in both.
-
 - Find where Codex and Claude caches expire between 10 and 45 minutes, on one fixed account; check whether a Codex account switch drops the cache.
 
 - Repeat E15 on a session that ends mid-task, where "wait" competes with unfinished work.
@@ -323,3 +321,18 @@ With the four subagents, 0.1.7 needs 69% in the first two seconds, to read the t
 **Also fixed by this:** in a very long turn, Contextcrew lost sight of the start and no longer knew that the agent was working. Replaying 150 real Codex transcripts in steps, the two versions disagreed in 5, each time because 0.1.7 still saw the running turn.
 **In the background:** the installed 0.1.7 with its window closed used 0.17 s of processor time in 7 minutes while an agent was at work, which is 0.04% of one core, and at most 32 MB of memory ([recording](data/background.csv)). An older recording over 80 minutes came to 0.4% and 41 MB, without noting whether the window was open.
 **Limits:** one Mac, one run each, and the load is made up. An open window during the first recording is the likely cause of its bursts, not a proven one. The 0.1% and 28 MB in E30 are from one quiet minute.
+
+## E33. A second real Claude account (31 Dec)
+
+**Question:** does a newly added Claude account show the existing Claude Code projects and sessions, is that Contextcrew’s doing, and does anything get lost?
+**Setup:** one Mac with a real Claude Pro account in use. A second, newly signed-in Pro account was added through Contextcrew. A read-only script recorded the size and a checksum of every transcript before and after. The session lists of Claude Desktop were then compared by session ID, without reading any messages.
+
+| Claude Desktop’s session lists | Sessions listed | Also in the first account’s list |
+| --- | ---: | ---: |
+| Four lists of accounts signed in by hand, without Contextcrew | 143, 37, 5 and 1 | 0 between any two |
+| The second Pro account, added through Contextcrew | 136 | 134 of 143 |
+
+**Result:** the new account listed sessions from 29 project folders as soon as it was added. All 347 Claude Code conversations, 42 subagent transcripts and 881 Codex transcripts still had their earlier content. A conversation that was open during the switch went on under the new account, and so did a second one.
+**Why:** Claude Desktop keeps one session list per account and organization, while the transcripts are in one shared folder. Contextcrew links the new account to that folder and adds the missing list entries. 129 of the 136 entries hold only the fields that Contextcrew writes. The empty list without it is [known](https://github.com/anthropics/claude-code/issues/74662) and has been [reported before](https://github.com/anthropics/claude-code/issues/60544).
+**The fault:** 9 sessions were missing because Claude had not saved a model for them. 0.1.8 adds these too, at the next switch. That is covered by an automated test and has not been seen in the real app yet.
+**Limits:** one Mac and one recorded switch, from the first Pro account to the second. The way back to the first one was not recorded. This covers Claude Code sessions stored on the Mac. Claude Chat, cloud projects and cloud sessions stay with their own account.

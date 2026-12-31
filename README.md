@@ -111,6 +111,8 @@ Conversations you hand over stay linked, numbered from the original to the lates
 2. **Click the account you want.** Contextcrew asks before it restarts Codex or Claude. For Codex, it also checks the new sign-in and restores the previous one if the check fails.
 3. **Open the same conversation.** Your accounts share the local Codex and Claude Code conversations on your Mac, so nothing is copied or summarized.
 
+**A new Claude account starts with your projects and sessions.** On its own, Claude Desktop keeps a separate session list for each account, so [your Claude Code sessions disappear from the sidebar](https://github.com/anthropics/claude-code/issues/74662) when you sign in with another one. Contextcrew adds the missing entries each time you add or switch a Claude account. The conversations themselves stay where they are on your Mac.
+
 Each account shows how much of its 5-hour and weekly limits is used and when they reset. At 100%, the limit is reached. Bars turn orange and then red as you get close, and Contextcrew can remind you. Codex also reports how long a plan is valid and how many limit resets you have left. Claude does not.
 
 <picture>
@@ -121,7 +123,7 @@ Each account shows how much of its 5-hour and weekly limits is used and when the
 **What has been tested**
 
 - **Codex:** used daily with several real accounts. In a check of one Mac’s history, 7 conversations had continued under another account, and 4 of them later returned to an earlier one ([E19](benchmarks/EXPERIMENTS.md#e19-same-conversation-different-codex-accounts-24-dec)).
-- **Claude Code:** automated tests with sample data pass, but switching between two real Claude accounts has not been tested yet, because the developer has only one. If you have two, please [tell us how it went](https://github.com/nct0804/contextcrew/issues).
+- **Claude Code:** tested with two real Claude Pro accounts. The newly added one listed existing sessions from 29 projects right away, all 347 saved conversations were intact, and work continued in the same conversations ([E33](benchmarks/EXPERIMENTS.md#e33-a-second-real-claude-account-31-dec)).
 
 **Good to know**
 
@@ -350,7 +352,6 @@ Something else? [Open an issue](https://github.com/nct0804/contextcrew/issues).
 
 Contextcrew is made by one person, and you can help without writing code. These would help most right now:
 
-- **Try it with two Claude accounts.** This is the biggest gap in our testing. [Tell us](https://github.com/nct0804/contextcrew/issues/new) whether your Claude Code conversations were still there after switching, and which macOS and Claude versions you use.
 - **Report a handoff that missed something.** Say which direction it went, roughly how long the conversation was, and what the next agent did not know.
 - **Measure it on your Mac.** The [benchmark scripts](benchmarks/README.md#reproduce-on-your-own-sessions) only read your sessions and print totals, never message text. Our numbers come from one Mac, so a second one tells us a lot.
 - **[Add a translation](CONTRIBUTING.md#add-a-translation)** of the README or the guide.
