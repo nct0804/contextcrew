@@ -405,7 +405,16 @@ struct AccountsView: View {
     private let tick = Timer.publish(every: 30, on: .main, in: .common).autoconnect()
 
     private var accounts: [DesktopAccount] {
-        owner.accounts(for: client)
+        Self.ordered(owner.accounts(for: client), first: highlighted(client))
+    }
+
+    // The account in use comes first. Codex keeps it in its standard folder, so it already does there.
+    static func ordered(_ accounts: [DesktopAccount], first id: String?) -> [DesktopAccount] {
+        accounts.filter { $0.id == id } + accounts.filter { $0.id != id }
+    }
+
+    private func highlighted(_ client: Client) -> String? {
+        client == .codex ? owner.activeIDs[.codex] : owner.selected[client.rawValue] ?? owner.activeIDs[client]
     }
 
     private func averageUsed(_ provider: Client, _ window: UsageWindow) -> Double? {
@@ -522,8 +531,7 @@ struct AccountsView: View {
 
     private func card(_ account: DesktopAccount) -> some View {
         let data = owner.usage[account.id] ?? Usage()
-        let isSelected = account.client == .codex ? owner.activeIDs[.codex] == account.id
-            : account.id == (owner.selected[account.client.rawValue] ?? owner.activeIDs[account.client])
+        let isSelected = account.id == highlighted(account.client)
         return Button { open(account) } label: {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -732,6 +740,7 @@ struct AccountsView: View {
 
     private var preferences: some View {
         VStack(alignment: .leading, spacing: 20) {
+            group("General") { OpenAtLoginOption(login: owner.login, isVisible: owner.popoverOpen) }
             group("Usage") {
                 option("Show percentages", isOn: $percentages)
                 separator

@@ -161,7 +161,7 @@ struct ReturnCard: View {
         case .question:
             let source = request.session.home.client
             return ["Contextcrew can go back to your \(destination.title) conversation and bring along what’s new from \(source.title).",
-                    "This adds a small plugin to Claude Code and Codex. It runs when you send a message, and only adds something in linked conversations.",
+                    "This adds a small plugin to Claude Code and Codex. It only adds something to messages in linked conversations. In Claude Code, it also reads your usage limits for Contextcrew.",
                     "“Not now” opens a new session. You can set this up later in Settings."]
         case .working: return ["Adding the plugin to Claude Code and Codex."]
         case .approval: return [ReturnText.approval]
@@ -214,8 +214,8 @@ struct ReturnOption: View {
     var body: some View {
         VStack(spacing: 0) {
             option("Keep linked conversations up to date",
-                   detail: "What’s new goes with your next message. " + (isOn ? "Turning this off removes the plugin and keeps your conversations."
-                       : "This adds a small plugin to Claude Code and Codex."),
+                   detail: "What’s new goes with your next message. " + (isOn ? "The plugin also keeps your Claude usage current. Turning this off removes it and keeps your conversations."
+                       : "This adds a small plugin to Claude Code and Codex. It also keeps your Claude usage current."),
                    isOn: Binding(get: { isOn }, set: choose))
                 .disabled(isBusy)
             if isBusy {

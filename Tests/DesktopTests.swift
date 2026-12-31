@@ -306,6 +306,7 @@ struct DesktopTests {
         try! testSessionDiscovery(at: root.appendingPathComponent("session-discovery"))
         try! MainActor.assumeIsolated {
             try ActivityTests.run(at: root.appendingPathComponent("activity"))
+            LaunchTests.run()
             try TaskTests.run(at: root.appendingPathComponent("tasks"))
             try CompressedTests.run(at: root.appendingPathComponent("compressed"))
             try ImportTests.run(at: root.appendingPathComponent("import"))
@@ -327,6 +328,12 @@ struct DesktopTests {
         precondition(!ClaudeNavigation.supported(URL(string: "https://claude.ai.example.org/new#settings/desktop"), nativeSettings: true))
         precondition(!ClaudeNavigation.supported(URL(string: "https://claude.ai/new#settings/billing")))
         precondition(!ClaudeNavigation.supported(URL(string: "https://claude.ai.example.org/new")))
+        let listed = [DesktopAccount(client: .claude, profile: nil)] + (0..<3).map { _ in
+            DesktopAccount(client: .claude, profile: Profile(id: UUID(), client: .claude))
+        }, ids = listed.map(\.id)
+        precondition(AccountsView.ordered(listed, first: ids[3]).map(\.id) == [ids[3], ids[0], ids[1], ids[2]], "The account in use comes first.")
+        precondition(AccountsView.ordered(listed, first: ids[0]).map(\.id) == ids && AccountsView.ordered(listed, first: nil).map(\.id) == ids
+                     && AccountsView.ordered(listed, first: "gone").map(\.id) == ids, "The others keep their order.")
         precondition(activeInstance(running: [1], foreground: nil, previous: nil) == 1)
         precondition(activeInstance(running: [1,2], foreground: nil, previous: nil) == nil)
         precondition(activeInstance(running: [1,2], foreground: 2, previous: 1) == 2)

@@ -194,7 +194,7 @@ enum CompressedTests {
         precondition(parsed.messages.map(\.text) == ["Early answer\n\n[…]"] + (9...20).flatMap { ["ask \($0)", "answer \($0)"] },
                      "Turns that were not read are marked.")
 
-        precondition(SessionActivity.read(session, claudeDefault: root, now: Date(), codexAlive: { true }) == .idle)
+        precondition(SessionActivity.read(session, claude: SessionActivity.claudeStates(in: [root]), now: Date(), codexAlive: { true }) == .idle)
 
         try session.validateForContinuation()
         try FileManager.default.removeItem(at: file)

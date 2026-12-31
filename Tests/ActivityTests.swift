@@ -42,8 +42,9 @@ enum ActivityTests {
 
     private static func detection(at root: URL) throws {
         let home = root.appendingPathComponent("home"), shared = root.appendingPathComponent("shared")
+        let second = root.appendingPathComponent("second account")
         func read(_ session: LocalSession, now: Date = Date(), alive: Bool = true) -> SessionActivity {
-            SessionActivity.read(session, claudeDefault: shared, now: now, codexAlive: { alive })
+            SessionActivity.read(session, claude: SessionActivity.claudeStates(in: [shared, second]), now: now, codexAlive: { alive })
         }
 
         // Claude: this test process stands in for a live agent.
@@ -78,6 +79,16 @@ enum ActivityTests {
         try status("busy", in: shared, file: 2)
         precondition(read(claude) == .running, "default directory")
         try FileManager.default.removeItem(at: shared)
+        // An account added in Contextcrew shares the transcripts, but its Claude Code writes the state in its own folder.
+        try FileManager.default.removeItem(at: home.appendingPathComponent("sessions/1.json"))
+        for (value, expected) in [("busy", SessionActivity.running), ("waiting", .running), ("idle", .idle)] {
+            try status(value, in: second)
+            precondition(read(claude) == expected, "second account, " + value)
+        }
+        try status("idle")
+        try status("busy", in: second)
+        precondition(read(claude) == .running, "open in one account, running in another")
+        try FileManager.default.removeItem(at: second)
         for broken in ["{", "[]", "{\"pid\":1}", String(repeating: "x", count: 70_000)] {
             try write(broken, to: home.appendingPathComponent("sessions/1.json"))
             precondition(read(claude) == .unknown)
@@ -194,7 +205,7 @@ enum ActivityTests {
     @MainActor private static func queue(at root: URL) throws {
         let states = States()
         let stamp = Date(timeIntervalSince1970: 1_000)
-        let queue = ContinuationQueue(read: { states.read($0.id) }, now: { stamp }, interval: .milliseconds(5))
+        let queue = ContinuationQueue(reader: { { states.read($0.id) } }, now: { stamp }, interval: .milliseconds(5))
         let a = try session(.codex, root), b = try session(.claude, root)
         var log: [String] = []
 

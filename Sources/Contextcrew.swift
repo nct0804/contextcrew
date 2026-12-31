@@ -31,6 +31,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSPopoverDelegate, Observa
     @MainActor lazy var queue = ContinuationQueue()
     @MainActor lazy var tasks = TaskStore()
     @MainActor lazy var plugins = AgentPlugins()
+    @MainActor lazy var login = OpenAtLogin()
     private let popover = NSPopover()
     @Published private(set) var popoverOpen = false
     private var popoverAnchor: NSWindow?
@@ -71,6 +72,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSPopoverDelegate, Observa
                 for account in self?.accounts(for: .claude) ?? [] where changes.1.contains(account.folder) {
                     self?.usage[account.id] = ClaudeSync.cached(account)
                 }
+                await self?.takeReports()
                 try? await Task.sleep(for: .seconds(30), tolerance: .seconds(3))
             }
         }
@@ -99,17 +101,38 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSPopoverDelegate, Observa
         for account in accounts(for: .claude) {
             usage[account.id] = ClaudeSync.cached(account)
         }
+        Task { await takeReports() }
     }
 
     private var claudeCodeAsked = Date.distantPast
 
     @MainActor private func askClaudeCode() async {
         claudeCodeAsked = Date()
-        let folders = accounts(for: .claude).map(\.folder)
-        let reading = await Task.detached(priority: .utility) {
-            ClaudeCodeUsage.refresh(for: Set(folders.compactMap { Usage.claude(at: $0).scope }))
+        let listed = accounts(for: .claude)
+        let homes = listed.map { $0.profile?.directory }, folders = listed.map(\.folder)
+        // Names need no request, so they show before the usage arrives.
+        let identities = await Task.detached(priority: .utility) {
+            homes.compactMap { ClaudeCodeUsage.identity(ClaudeCodeUsage.file(in: $0)) }
         }.value
-        guard let reading else { return }
+        identities.forEach(store)
+        await takeReports()
+        let readings = await Task.detached(priority: .utility) {
+            let scopes = Set(folders.compactMap { Usage.claude(at: $0).scope })
+            return homes.compactMap { ClaudeCodeUsage.refresh(for: scopes, home: $0) }
+        }.value
+        readings.forEach(store)
+    }
+
+    // What the plugin has passed on since the last look.
+    @MainActor private func takeReports() async {
+        guard plugins.isOn else { return }
+        let reports = await Task.detached(priority: .utility) { ClaudeCodeUsage.reported() }.value
+        for report in reports where usage.values.contains(where: {
+            $0.scope == report.scope && ($0.sampled ?? .distantPast) < (report.reading.sampled ?? .distantPast)
+        }) { store(report) }
+    }
+
+    @MainActor private func store(_ reading: ClaudeCodeUsage) {
         for account in accounts(for: .claude) where Usage.claude(at: account.folder).scope == reading.scope {
             ClaudeSync.save(reading, for: account.id)
             usage[account.id] = ClaudeSync.cached(account)
@@ -127,28 +150,34 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSPopoverDelegate, Observa
         Task {
             await askClaudeCode()
             let readings = await Task.detached(priority: .utility) { ClaudeSync.cached(folders) }.value
-            let current = accounts(for: .claude)
-            var updated = 0
-            var latest: Date?
+            let current = accounts(for: .claude), ids = current.map(\.id)
             for account in current {
-                let id = account.id
-                // Preserve newer readings applied while the disk reads were in progress.
-                if let reading = readings[id], usage[id] == previous[id] { usage[id] = reading }
-                guard let reading = usage[id], let date = reading.sampled ?? reading.freeStatus?.checked else { continue }
-                latest = max(latest ?? date, date)
-                if date > (previous[id]?.sampled ?? previous[id]?.freeStatus?.checked ?? .distantPast) {
-                    updated += 1
-                }
+                guard let reading = readings[account.id] else { continue }
+                let shown = usage[account.id]
+                // Preserve newer readings applied while the disk reads were in progress, and another account signed in since.
+                if shown?.scope == reading.scope ? Self.date(reading) >= Self.date(shown)
+                    : Usage.claude(at: account.folder).scope == reading.scope { usage[account.id] = reading }
             }
-            if updated > 0 {
-                claudeUsageMessage = "New readings for \(updated) of \(current.count) Claude accounts."
-            } else if let latest, Date().timeIntervalSince(latest) < 300 {
-                claudeUsageMessage = "Claude readings are up to date."
-            } else {
-                claudeUsageMessage = "No newer Claude readings. For a new one, choose Open and sync in Settings."
-            }
+            let counts = Self.refreshCounts(ids.map { (usage[$0], previous[$0]) }, now: Date())
+            claudeUsageMessage = Self.refreshResult(updated: counts.updated, outdated: counts.outdated, of: ids.count)
             refreshingClaudeUsage = false
         }
+    }
+
+    private static func date(_ reading: Usage?) -> Date { reading?.sampled ?? reading?.freeStatus?.checked ?? .distantPast }
+
+    static func refreshCounts(_ readings: [(new: Usage?, previous: Usage?)], now: Date) -> (updated: Int, outdated: Int) {
+        // Free accounts have no usage to read. An account that cannot be read has none either, but should.
+        (readings.filter { date($0.new) > date($0.previous) }.count,
+         readings.filter { $0.new?.isFreePlan != true && now.timeIntervalSince(date($0.new)) >= 300 }.count)
+    }
+
+    // One current account must not hide that another has no new reading.
+    static func refreshResult(updated: Int, outdated: Int, of count: Int) -> String {
+        let news = updated > 0 ? "New readings for \(updated) of \(count) Claude accounts." : nil
+        guard outdated > 0 else { return news ?? "Claude readings are up to date." }
+        return [news, "No current usage for \(outdated) of \(count). For a new reading, choose Open and sync in Settings."]
+            .compactMap { $0 }.joined(separator: " ")
     }
 
     @MainActor func syncClaude(_ account: DesktopAccount, app: NSRunningApplication? = nil,
@@ -174,7 +203,9 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSPopoverDelegate, Observa
         Task {
             let primary = DesktopAccount(client: .codex, profile: nil)
             let live = await Task.detached(priority: .utility) { primary.readUsage(codexApp: codexApp) }.value
-            let readings = await withTaskGroup(of: (String, Usage).self) { group in
+            // Each account shows as soon as it is read. Slow reads must not bring back a card that is gone.
+            usage[primary.id] = live
+            await withTaskGroup(of: (String, Usage).self) { group in
                 for account in accounts where account.id != primary.id {
                     group.addTask {
                         await withCheckedContinuation { continuation in
@@ -184,14 +215,9 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSPopoverDelegate, Observa
                         }
                     }
                 }
-                var readings = [primary.id: live]
-                for await (id, reading) in group { readings[id] = reading }
-                return readings
-            }
-            // Slow Codex reads must not replace newer Claude readings or a new card.
-            let currentIDs = Set(registeredAccounts(for: .codex).map(\.id))
-            for (id, reading) in readings where currentIDs.contains(id) {
-                usage[id] = reading
+                for await (id, reading) in group where registeredAccounts(for: .codex).contains(where: { $0.id == id }) {
+                    usage[id] = reading
+                }
             }
             if live.codexIdentity == nil { activeIDs[.codex] = nil }
             else { discover(.codex) }
@@ -665,7 +691,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSPopoverDelegate, Observa
         scheduleUsageReminders()
         monitorClaudeUsage()
         registerOpenShortcut()
-        showPopover()
+        if !Launch.isAtLogin { showPopover() }
         if let account = accounts(for: .claude).first(where: { $0.id == selected[Client.claude.rawValue] }),
            (ClaudeSync.cached(account).email == nil || ClaudeSync.cached(account).plan == "Free"),
            !NSRunningApplication.runningApplications(withBundleIdentifier: Client.claude.bundleID).isEmpty {
@@ -848,6 +874,7 @@ struct Contextcrew {
     static func main() {
         // Claude Code and Codex run the app under this name when the user sends a message.
         if URL(fileURLWithPath: CommandLine.arguments[0]).lastPathComponent == Return.link.lastPathComponent { Return.answer() }
+        Launch.forgetAgent()
         Storage.adoptEarlierData()
         let app = NSApplication.shared
         let delegate = MenuApp()

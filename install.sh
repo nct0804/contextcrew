@@ -61,7 +61,8 @@ main() {
     mv "$stage/Contextcrew.app" "$applications/" || fail "Contextcrew could not be installed."
 
     echo "Installed $app"
-    /usr/bin/open "$app"
+    # Without the variables of an agent that runs this script.
+    /usr/bin/env -i HOME="$HOME" USER="$(/usr/bin/id -un)" PATH=/usr/bin:/bin:/usr/sbin:/sbin /usr/bin/open "$app"
     echo "Look for the Contextcrew icon in the menu bar."
 }
 
