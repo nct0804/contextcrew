@@ -108,7 +108,7 @@ flowchart LR
 
 9. **A conversation can open ready to use in both directions.** Claude Code stored a trimmed 137 MB Codex conversation in 2.5 seconds without calling a model, and Claude Desktop opened it as earlier turns. It scored 6 of 6 on the same quiz as the prompt, for $0.31 instead of $0.27 (E17).
 10. **The app itself had to get lighter.** Its closed window used 19% of a processor core. The optimized build used 0.03% (E18, [performance.csv](data/performance.csv), [app-cpu-trace.csv](data/app-cpu-trace.csv)). An app in daily use needed [about 0.3%](recheck.md#processor-use-with-the-window-closed) while its closed window kept redrawing the list. That is fixed in 0.1.5 (E24).
-11. **A Codex conversation continues across accounts.** 7 of 16 real conversations had continued under another account, and 4 returned to an earlier one (E19). These counts are inferred and [change from one run to the next](recheck.md). This is not yet tested with two real Claude accounts.
+11. **A conversation continues across accounts.** In Codex, 7 of 16 real conversations had continued under another account, and 4 returned to an earlier one (E19). These counts are inferred and [change from one run to the next](recheck.md). With Claude Code, a newly added second account listed the existing sessions, and all 347 saved conversations were intact (E33).
 
 ## What changed because of the measurements
 
