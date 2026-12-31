@@ -32,6 +32,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSPopoverDelegate, Observa
     @MainActor lazy var tasks = TaskStore()
     @MainActor lazy var plugins = AgentPlugins()
     @MainActor lazy var login = OpenAtLogin()
+    @MainActor lazy var updates = Updates()
     private let popover = NSPopover()
     @Published private(set) var popoverOpen = false
     private var popoverAnchor: NSWindow?
@@ -430,6 +431,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSPopoverDelegate, Observa
         popoverOpen = true
         // Opening it again and again must not ask the providers every time.
         if Date().timeIntervalSince(usageRefreshStarted) >= 60 { refreshUsage() } else { refreshClaudeCards() }
+        Task { await updates.look(ifOlderThan: 3600) }
     }
 
     func popoverDidClose(_ notification: Notification) {
@@ -691,12 +693,24 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSPopoverDelegate, Observa
         scheduleUsageReminders()
         monitorClaudeUsage()
         registerOpenShortcut()
-        if !Launch.isAtLogin { showPopover() }
+        updates.blocker = { [weak self] in self?.unfinished }
+        updates.isInUse = { [weak self] in self.map { $0.popover.isShown || $0.refreshingUsage || $0.refreshingClaudeUsage } ?? true }
+        updates.start()
+        if !Launch.isAtLogin, !CommandLine.arguments.contains(Update.quietly) { showPopover() }
         if let account = accounts(for: .claude).first(where: { $0.id == selected[Client.claude.rawValue] }),
            (ClaudeSync.cached(account).email == nil || ClaudeSync.cached(account).plan == "Free"),
            !NSRunningApplication.runningApplications(withBundleIdentifier: Client.claude.bundleID).isEmpty {
             syncClaude(account)
         }
+    }
+
+    // Quitting for an update would lose these.
+    @MainActor private var unfinished: String? {
+        if queue.isBusy { return "A conversation is still waiting to continue. Update when it has, or cancel it first." }
+        if adding != nil || switchingCodex || switchingClaude || sync.running || plugins.isChanging {
+            return "Contextcrew is still working on an account or the plugin. Try again when it is done."
+        }
+        return nil
     }
 
     private func save(_ updated: [Profile]) throws {

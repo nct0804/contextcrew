@@ -307,6 +307,7 @@ struct DesktopTests {
         try! MainActor.assumeIsolated {
             try ActivityTests.run(at: root.appendingPathComponent("activity"))
             LaunchTests.run()
+            try UpdateTests.run(at: root.appendingPathComponent("updates"))
             try TaskTests.run(at: root.appendingPathComponent("tasks"))
             try CompressedTests.run(at: root.appendingPathComponent("compressed"))
             try ImportTests.run(at: root.appendingPathComponent("import"))

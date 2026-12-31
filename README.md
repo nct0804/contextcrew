@@ -180,7 +180,7 @@ Open **Terminal**, paste this line and press Return:
 curl -fsSL https://raw.githubusercontent.com/nct0804/contextcrew/main/install.sh | sh
 ```
 
-It downloads the latest release, checks it, puts Contextcrew in **Applications** and opens it. To update later, quit Contextcrew and run the line again.
+It downloads the latest release, checks it, puts Contextcrew in **Applications** and opens it. When a new version is out, **Update** appears at the top of the window. Click it, or turn on **Settings → General → Update automatically**.
 
 This early version is not notarized by Apple, and macOS does not warn you about that when an app is installed this way. You can read [the script](install.sh) first.
 
@@ -309,7 +309,7 @@ On your Mac. Contextcrew keeps the sign-in file of each saved Codex account in `
 <details>
 <summary><strong>Does Contextcrew send my data anywhere?</strong></summary>
 
-Contextcrew has no server and no analytics. It asks the Codex and Claude software on your Mac for usage and account details, and those contact their own providers. The [install script](install.sh) downloads from GitHub.
+Contextcrew has no server and no analytics. It asks the Codex and Claude software on your Mac for usage and account details, and those contact their own providers. The app asks GitHub whether a new version is out and downloads it from there, as does the [install script](install.sh). It sends nothing about you or your conversations.
 
 </details>
 

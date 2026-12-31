@@ -253,6 +253,7 @@ enum SessionActivity: Equatable, Sendable {
     // Requests that can still be cancelled: everything whose action hasn't started.
     private var waiting: [URL:(token: UUID, task: Task<Void, Error>)] = [:]
     private var performing = false
+    var isBusy: Bool { performing || !waiting.isEmpty }
 
     init(reader: @escaping @Sendable () -> @Sendable (LocalSession) -> SessionActivity = { SessionActivity.reader() },
          now: @escaping () -> Date = { Date() }, interval: Duration = .seconds(2)) {
