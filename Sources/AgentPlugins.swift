@@ -613,9 +613,11 @@ enum PluginFiles {
 
         """#,
         // Claude Code runs a module from 2.1.287 on, and 2.1.286 in Claude Desktop. It has a file of its own, so that an
-        // earlier version cannot stumble over it in the one with the hook.
+        // earlier version cannot stumble over it in the one with the hook. The empty "hooks" keeps versions such as
+        // 2.1.240 from reporting a load error.
         "claude/contextcrew/hooks/usage.json": #"""
         {
+          "hooks": {},
           "modules": ["./usage.js"]
         }
 

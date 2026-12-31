@@ -161,7 +161,8 @@ enum PluginTests {
             precondition(hook["timeout"] as? Int == 5 && hook["args"] == nil)
         }
         let module = PluginFiles.all["claude/contextcrew/hooks/usage.js"]!
-        precondition(module.contains("[ -x \"$h\" ] && \"$h\" usage 2>/dev/null; exit 0") && PluginFiles.all["claude/contextcrew/hooks/usage.json"]!.contains("\"./usage.js\""))
+        precondition(module.contains("[ -x \"$h\" ] && \"$h\" usage 2>/dev/null; exit 0") && PluginFiles.all["claude/contextcrew/hooks/usage.json"]!.contains("\"./usage.js\"")
+                     && PluginFiles.all["claude/contextcrew/hooks/usage.json"]!.contains("\"hooks\": {}"), "Older versions report an error without it.")
         precondition(PluginFiles.all.count == 8 && Return.link.lastPathComponent == "hook")
     }
 
@@ -629,7 +630,7 @@ enum PluginTests {
         "claude/.claude-plugin/marketplace.json": "275e21dea045942c",
         "claude/contextcrew/.claude-plugin/plugin.json": "9df20bf3a0d681ce",
         "claude/contextcrew/hooks/hooks.json": "86d0e5465db40718",
-        "claude/contextcrew/hooks/usage.json": "3e2d94c1fa4036b3",
+        "claude/contextcrew/hooks/usage.json": "e25d62237e41b350",
         "claude/contextcrew/hooks/usage.js": "631d2373142eb655",
         "codex/.agents/plugins/marketplace.json": "aa0dfaadf881a1d8",
         "codex/plugins/contextcrew/.codex-plugin/plugin.json": "402c4b83521c376b",
