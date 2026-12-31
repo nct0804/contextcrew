@@ -94,7 +94,11 @@ Cancel stops waiting and does not add a card. Pending or cancelled sign-in folde
 
 ### Update a downloaded app
 
-Quit Contextcrew from **Settings**, then run this line in Terminal:
+Contextcrew looks for a new version on GitHub when it starts, every six hours, and when you open its window. If there is one, **Update to** and its number appear at the top of the window. Click it, and Contextcrew downloads the new version, checks it, replaces itself and opens again. If a conversation is waiting to continue or an account is being changed, it asks you to finish that first.
+
+Turn on **Settings → General → Update automatically** to have this done for you. It is off by default. Contextcrew then updates only while its window is closed and nothing is running in it, and opens again without showing the window. To look for a new version yourself, choose **Check for updates** there.
+
+If the update does not work, quit Contextcrew from **Settings**, then run this line in Terminal:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/nct0804/contextcrew/main/install.sh | sh
@@ -102,7 +106,7 @@ curl -fsSL https://raw.githubusercontent.com/nct0804/contextcrew/main/install.sh
 
 To update by hand instead, download the new version from [Releases](https://github.com/nct0804/contextcrew/releases), replace **Contextcrew** in **Applications**, and allow it again under **System Settings → Privacy & Security**.
 
-Either way, macOS may ask for Accessibility access again, because this version is not signed with an Apple Developer ID. If Contextcrew is already on in the list but **Open and sync** still asks, remove it there and choose **Open and sync** again.
+In every case, macOS may ask for Accessibility access again, because this version is not signed with an Apple Developer ID. If Contextcrew is already on in the list but **Open and sync** still asks, remove it there and choose **Open and sync** again.
 
 ### Update a source installation
 

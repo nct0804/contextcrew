@@ -596,6 +596,7 @@ struct AccountsView: View {
             Text("Contextcrew").font(.system(size: 23, weight: .semibold)).tracking(-0.55)
                 .accessibilityAddTraits(.isHeader)
             Spacer()
+            UpdateButton(updates: owner.updates)
             if section == .accounts {
                 refreshButton(client == .claude ? "Check usage for all Claude accounts" : "Refresh usage",
                               running: client == .claude ? owner.refreshingClaudeUsage : owner.refreshingUsage) {
@@ -740,7 +741,11 @@ struct AccountsView: View {
 
     private var preferences: some View {
         VStack(alignment: .leading, spacing: 20) {
-            group("General") { OpenAtLoginOption(login: owner.login, isVisible: owner.popoverOpen) }
+            group("General") {
+                OpenAtLoginOption(login: owner.login, isVisible: owner.popoverOpen)
+                separator
+                UpdatesOption(updates: owner.updates)
+            }
             group("Usage") {
                 option("Show percentages", isOn: $percentages)
                 separator
@@ -901,6 +906,7 @@ struct AccountsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             header
+            UpdateProblem(updates: owner.updates)
             Picker("Contextcrew navigation", selection: $section) {
                 ForEach(Section.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }.pickerStyle(.segmented).labelsHidden()
