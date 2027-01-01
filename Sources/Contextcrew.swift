@@ -27,7 +27,6 @@ func activeInstance<T: Equatable>(running: [T], foreground: T?, previous: T?) ->
 
 final class MenuApp: NSObject, NSApplicationDelegate, NSPopoverDelegate, ObservableObject, UNUserNotificationCenterDelegate {
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-    let sync = ClaudeSync()
     @MainActor lazy var queue = ContinuationQueue()
     @MainActor lazy var tasks = TaskStore()
     @MainActor lazy var plugins = AgentPlugins()
@@ -145,13 +144,12 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSPopoverDelegate, Observa
         let folders = accounts(for: .claude).reduce(into: [String: URL]()) { folders, account in
             folders[account.id] = account.folder
         }
-        let previous = usage
         refreshingClaudeUsage = true
         claudeUsageMessage = ""
         Task {
             await askClaudeCode()
             let readings = await Task.detached(priority: .utility) { ClaudeSync.cached(folders) }.value
-            let current = accounts(for: .claude), ids = current.map(\.id)
+            let current = accounts(for: .claude)
             for account in current {
                 guard let reading = readings[account.id] else { continue }
                 let shown = usage[account.id]
@@ -159,36 +157,23 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSPopoverDelegate, Observa
                 if shown?.scope == reading.scope ? Self.date(reading) >= Self.date(shown)
                     : Usage.claude(at: account.folder).scope == reading.scope { usage[account.id] = reading }
             }
-            let counts = Self.refreshCounts(ids.map { (usage[$0], previous[$0]) }, now: Date())
-            claudeUsageMessage = Self.refreshResult(updated: counts.updated, outdated: counts.outdated, of: ids.count)
+            claudeUsageMessage = Self.refreshResult(current.map { usage[$0.id] }, pluginOn: plugins.isOn, now: Date())
             refreshingClaudeUsage = false
         }
     }
 
-    private static func date(_ reading: Usage?) -> Date { reading?.sampled ?? reading?.freeStatus?.checked ?? .distantPast }
+    private static func date(_ reading: Usage?) -> Date { reading?.sampled ?? .distantPast }
 
-    static func refreshCounts(_ readings: [(new: Usage?, previous: Usage?)], now: Date) -> (updated: Int, outdated: Int) {
-        // Free accounts have no usage to read. An account that cannot be read has none either, but should.
-        (readings.filter { date($0.new) > date($0.previous) }.count,
-         readings.filter { $0.new?.isFreePlan != true && now.timeIntervalSince(date($0.new)) >= 300 }.count)
-    }
-
-    // One current account must not hide that another has no new reading.
-    static func refreshResult(updated: Int, outdated: Int, of count: Int) -> String {
-        let news = updated > 0 ? "New readings for \(updated) of \(count) Claude accounts." : nil
-        guard outdated > 0 else { return news ?? "Claude readings are up to date." }
-        return [news, "No current usage for \(outdated) of \(count). For a new reading, choose Open and sync in Settings."]
-            .compactMap { $0 }.joined(separator: " ")
-    }
-
-    @MainActor func syncClaude(_ account: DesktopAccount, app: NSRunningApplication? = nil,
-                               mode: ClaudeSync.Mode = .observe) {
-        refreshClaudeCards()
-        sync.start(account, app: app, mode: mode) { [weak self] in
-            guard let self else { return }
-            self.refreshClaudeCards()
-            if mode == .signIn { self.showPopover() }
-        }
+    // Every card already says how old its reading is, so only an account without any current one needs a word.
+    static func refreshResult(_ readings: [Usage?], pluginOn: Bool, now: Date) -> String {
+        let missing = readings.filter { reading in
+            guard let reading else { return true }
+            return !reading.hasNoLimits && UsageWindow.allCases.allSatisfy { $0.averageRemaining(in: [reading], at: now) == nil }
+        }.count
+        guard missing > 0 else { return "" }
+        return "No current usage for \(missing == 1 ? "one account" : "\(missing) accounts"). "
+            + (pluginOn ? "It appears after the next reply in Claude Code."
+                : "To get it after each reply in Claude Code, turn on Keep linked conversations up to date in Settings.")
     }
 
     @MainActor func refreshUsage() {
@@ -470,7 +455,6 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSPopoverDelegate, Observa
             throw DesktopFailure("Finish the Claude account change and try again.")
         }
         let accounts = accounts(for: .claude)
-        if await ClaudeNavigation.focusOpenCodeSession(session, accounts: accounts) { return true }
         let candidates = await Task.detached(priority: .userInitiated) {
             accounts.compactMap { account -> (DesktopAccount, ClaudeWorkspace.Index, String)? in
                 let projects = account.profile?.directory.appendingPathComponent("projects") ?? ClaudeWorkspace.standard
@@ -529,7 +513,6 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSPopoverDelegate, Observa
 
         switchingClaude = true
         signInError = ""
-        sync.cancel()
         let accounts = accounts(for: .claude)
         let sources = accounts.compactMap { other -> ClaudeWorkspace.Index? in
             guard other.id != account.id, let scope = Usage.claude(at: other.folder).scope else { return nil }
@@ -688,7 +671,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSPopoverDelegate, Observa
         item.button?.action = #selector(togglePopover)
         popover.behavior = .transient
         popover.delegate = self
-        popover.contentViewController = NSHostingController(rootView: AccountsView(owner: self, sync: sync))
+        popover.contentViewController = NSHostingController(rootView: AccountsView(owner: self))
         UNUserNotificationCenter.current().delegate = self
         scheduleUsageReminders()
         monitorClaudeUsage()
@@ -697,17 +680,12 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSPopoverDelegate, Observa
         updates.isInUse = { [weak self] in self.map { $0.popover.isShown || $0.refreshingUsage || $0.refreshingClaudeUsage } ?? true }
         updates.start()
         if !Launch.isAtLogin, !CommandLine.arguments.contains(Update.quietly) { showPopover() }
-        if let account = accounts(for: .claude).first(where: { $0.id == selected[Client.claude.rawValue] }),
-           (ClaudeSync.cached(account).email == nil || ClaudeSync.cached(account).plan == "Free"),
-           !NSRunningApplication.runningApplications(withBundleIdentifier: Client.claude.bundleID).isEmpty {
-            syncClaude(account)
-        }
     }
 
     // Quitting for an update would lose these.
     @MainActor private var unfinished: String? {
         if queue.isBusy { return "A conversation is still waiting to continue. Update when it has, or cancel it first." }
-        if adding != nil || switchingCodex || switchingClaude || sync.running || plugins.isChanging {
+        if adding != nil || switchingCodex || switchingClaude || plugins.isChanging {
             return "Contextcrew is still working on an account or the plugin. Try again when it is done."
         }
         return nil
@@ -785,11 +763,10 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSPopoverDelegate, Observa
                     refreshClaudeCards()
                     openClaude(account, restart: app) { result in
                         switch result {
-                        case .success(let instance): self.syncClaude(account, app: instance, mode: .signIn)
-                        case .failure(let error):
-                            self.signInError = error.localizedDescription
-                            self.showPopover()
+                        case .success: self.refreshUsage()
+                        case .failure(let error): self.signInError = error.localizedDescription
                         }
+                        self.showPopover()
                     }
                     return
                 }
@@ -828,7 +805,6 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSPopoverDelegate, Observa
         pending = profile
         adding = client
         if client == .claude {
-            sync.cancel()
             claudeWait = Task { @MainActor in await self.addClaude(profile) }
             return
         }

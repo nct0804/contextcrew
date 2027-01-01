@@ -12,7 +12,7 @@ if [ -z "$identity" ]; then
             echo "Set CONTEXTCREW_SIGN_IDENTITY to preserve the existing signing identity." >&2
             exit 1
         fi
-        echo "Using ad hoc signing. macOS may require Accessibility approval again." >&2
+        echo "Using ad hoc signing." >&2
         identity=-
     fi
 fi
@@ -38,8 +38,8 @@ cat > "$contents/Info.plist" <<'PLIST'
     <key>CFBundleName</key><string>Contextcrew</string>
     <key>CFBundleDisplayName</key><string>Contextcrew</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>0.1.10</string>
-    <key>CFBundleVersion</key><string>13</string>
+    <key>CFBundleShortVersionString</key><string>0.1.11</string>
+    <key>CFBundleVersion</key><string>14</string>
     <key>LSMinimumSystemVersion</key><string>14.0</string>
     <key>LSUIElement</key><true/>
 </dict>

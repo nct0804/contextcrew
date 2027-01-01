@@ -264,7 +264,7 @@ struct UpdatesOption: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            option("Update automatically", detail: "Installs new versions while this window is closed and nothing is running in Contextcrew. macOS may ask for Accessibility access again afterwards.",
+            option("Update automatically", detail: "Installs new versions while this window is closed and nothing is running in Contextcrew.",
                    isOn: $updates.automatic)
             HStack {
                 Text(status).font(.caption).foregroundStyle(.secondary)

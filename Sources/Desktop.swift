@@ -174,6 +174,10 @@ struct ClaudeWorkspace {
     static var standard: URL {
         FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude/projects")
     }
+    static func isLocalSessionID(_ id: String) -> Bool {
+        id.hasPrefix("local_") && UUID(uuidString: String(id.dropFirst(6))) != nil
+    }
+
     let projects: URL
     let profile: URL?
 
@@ -272,7 +276,7 @@ struct ClaudeWorkspace {
         }
 
         func containsOpenSession(localID: String, cliID: UUID, workspace: URL) -> Bool {
-            guard ClaudeNavigation.isLocalSessionID(localID),
+            guard ClaudeWorkspace.isLocalSessionID(localID),
                   let directory = try? folder(create: false),
                   let entry = ClaudeWorkspace.entry(at: directory.appendingPathComponent(localID + ".json")) else { return false }
             return matches(entry, cliID: cliID, workspace: workspace)
@@ -340,7 +344,7 @@ struct ClaudeWorkspace {
               let bytes = try? Data(contentsOf: file),
               let item = try? JSONDecoder().decode(Entry.self, from: bytes),
               file.deletingPathExtension().lastPathComponent == item.sessionId,
-              ClaudeNavigation.isLocalSessionID(item.sessionId),
+              ClaudeWorkspace.isLocalSessionID(item.sessionId),
               UUID(uuidString: item.cliSessionId) != nil,
               item.cwd.hasPrefix("/"), item.originCwd.hasPrefix("/"),
               item.recordKind == nil || item.recordKind == "ccd" else { return nil }

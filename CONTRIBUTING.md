@@ -10,7 +10,7 @@ Thank you for helping. Bug reports, test results and small fixes are all welcome
 - **Larger changes** do, such as a new feature or a change to how accounts or conversations are stored.
 - **Other agents**, such as OpenCode and Antigravity, do too. They are on the [roadmap](README.md#roadmap), but Claude Code and Codex come first.
 
-Contextcrew does not switch accounts by itself when a limit runs out, and does not help people share an account. Changes that add either will not be merged. [Am I allowed to use several accounts?](README.md#am-i-allowed) explains why.
+Contextcrew does not switch accounts by itself when a limit runs out, and does not help people share an account. Changes that add either will not be merged. [Am I allowed to use several accounts?](README.md#am-i-allowed) explains why, and the [disclaimer](README.md#disclaimer) says what Contextcrew is for.
 
 ## Report a problem
 
@@ -47,7 +47,6 @@ open .build/Contextcrew.app
 
 - `test-macos.sh` runs offline with sample data. It sends nothing and reads none of your real sessions.
 - **Your build is not a sandbox.** It uses the same saved accounts and settings as an installed Contextcrew. Quit the installed app first, and finish any active work before you switch accounts.
-- Without a signing certificate, macOS may ask for Accessibility access again after each build. The [guide](docs/guide.md#development) covers signing.
 
 ## Contribute code
 

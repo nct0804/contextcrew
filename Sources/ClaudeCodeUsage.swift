@@ -21,9 +21,8 @@ struct ClaudeCodeUsage {
             let organizationType: String?
             let emailAddress: String?
 
-            // Free accounts have their own status and no usage windows, so they are left to the Desktop reading.
             var plan: String? {
-                ["claude_pro": "Pro", "claude_max": "Max", "claude_team": "Team", "claude_enterprise": "Enterprise"][organizationType ?? ""]
+                ["claude_free": "Free", "claude_pro": "Pro", "claude_max": "Max", "claude_team": "Team", "claude_enterprise": "Enterprise"][organizationType ?? ""]
             }
             var email: String? { emailAddress.flatMap { $0.isEmpty ? nil : $0 } }
         }
@@ -146,11 +145,10 @@ extension ClaudeSync {
         var saved = UserDefaults.standard.data(forKey: key).flatMap { try? JSONDecoder().decode(ClaudeReading.self, from: $0) }
             ?? ClaudeReading()
         let newer = (usage.reading.sampled ?? .distantPast) > (saved.sampled ?? .distantPast)
-        guard newer || (saved.email == nil && usage.reading.email != nil) || (saved.plan == nil && usage.reading.plan != nil) else { return }
-        if newer { saved.include(usage.reading) }
-        // Details read in Claude Desktop itself stay.
-        saved.email = saved.email ?? usage.reading.email
-        saved.plan = saved.plan ?? usage.reading.plan
+        let email = usage.reading.email ?? saved.email, plan = usage.reading.plan ?? saved.plan
+        guard newer || email != saved.email || plan != saved.plan else { return }
+        // A plan can change, so the name and plan are taken even without newer usage.
+        saved.include(newer ? usage.reading : ClaudeReading(plan: plan, email: email))
         guard let data = try? JSONEncoder().encode(saved) else { return }
         UserDefaults.standard.set(data, forKey: key)
     }

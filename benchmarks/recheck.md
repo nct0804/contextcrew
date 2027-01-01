@@ -20,7 +20,7 @@ The first six rows come from [token-snapshot.json](data/token-snapshot.json). Th
 
 Run the four [read-only scripts](README.md#reproduce-on-your-own-sessions) on your own history. They sample local JSONL files, not a census of all chats and not necessarily unique conversations. The p90 index is floor(0.9 × count), counting from zero. The Codex baseline now checks session metadata for subagents and takes the first positive input count, skipping zero-token imports. A task reference quoted later in the chat no longer changes its classification. The handoff survey stops counting imported user text at the import boundary. It found 10 imports and one pasted handoff, three imports without a measured first turn. This survey uses a different filter from the first-request baseline. Run `python3 benchmarks/scripts/test_transcript_metrics.py` for the regression cases.
 
-The [account survey](scripts/account_switches.py) is **not stable enough to quote**. Two runs a few hours apart gave 13 conversations with 21 changes of account, 4 of them with a return, then 15 conversations with 18 changes and 3 with a return. It infers the account from the reset time of the weekly limit, and files come and go as Codex rewrites or compresses them. It shows that conversations continue under another account. It does not count reliably how often.
+The [account survey](scripts/account_switches.py) is **not stable enough to quote**. Two runs a few hours apart gave different counts. It infers the account from the reset time of the weekly limit, and files come and go as Codex rewrites or compresses them. It shows that conversations continue under another account. It does not count reliably how often.
 
 ## Processor use with the window closed
 

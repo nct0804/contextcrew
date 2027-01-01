@@ -194,11 +194,6 @@ struct DesktopTests {
         precondition(record["permissionMode"] == nil && record["remoteMcpServersConfig"] == nil)
         let cli = UUID(uuidString: record["cliSessionId"] as! String)!
         let cwd = URL(fileURLWithPath: "/test")
-        let route = URL(string: "https://claude.ai/epitaxy/" + name)
-        precondition(ClaudeNavigation.localSessionID(at: route) == name)
-        precondition(ClaudeNavigation.localSessionID(at: URL(string: "https://claude.ai/epitaxy/" + cli.uuidString)) == nil)
-        precondition(ClaudeNavigation.localSessionID(at: URL(string: "https://claude.ai/chat/" + name)) == nil)
-        precondition(ClaudeNavigation.localSessionID(at: URL(string: "https://example.org/epitaxy/" + name)) == nil)
         precondition(b.containsOpenSession(localID: name, cliID: cli, workspace: cwd))
         let continuationID = try b.continuationID(cliID: cli, workspace: cwd)
         let wrongWorkspace = try b.continuationID(cliID: cli, workspace: projects)
@@ -316,19 +311,6 @@ struct DesktopTests {
             try ReturnViewTests.run(at: root.appendingPathComponent("return-view"))
         }
         precondition(Limit(101) == nil && Limit(-1) == nil)
-        precondition(ClaudeNavigation.isAccountButton(role: "AXPopUpButton", labels: ["Test User Pro"]))
-        precondition(!ClaudeNavigation.isAccountButton(role: "AXPopUpButton", labels: ["More options for Pro"]))
-        precondition(!ClaudeNavigation.isAccountButton(role: "AXButton", labels: ["Test User Pro"]))
-        precondition(ClaudeNavigation.supported(URL(string: "https://claude.ai/new#settings/usage")))
-        for route in ["new#settings/desktop", "epitaxy#settings/claude-code"] {
-            let url = URL(string: "https://claude.ai/" + route)
-            precondition(!ClaudeNavigation.supported(url))
-            precondition(ClaudeNavigation.supported(url, nativeSettings: true))
-        }
-        precondition(!ClaudeNavigation.supported(URL(string: "https://claude.ai/new#settings/billing"), nativeSettings: true))
-        precondition(!ClaudeNavigation.supported(URL(string: "https://claude.ai.example.org/new#settings/desktop"), nativeSettings: true))
-        precondition(!ClaudeNavigation.supported(URL(string: "https://claude.ai/new#settings/billing")))
-        precondition(!ClaudeNavigation.supported(URL(string: "https://claude.ai.example.org/new")))
         let listed = [DesktopAccount(client: .claude, profile: nil)] + (0..<3).map { _ in
             DesktopAccount(client: .claude, profile: Profile(id: UUID(), client: .claude))
         }, ids = listed.map(\.id)
@@ -341,14 +323,6 @@ struct DesktopTests {
         precondition(activeInstance(running: [1,2], foreground: nil, previous: 2) == 2)
         precondition(activeInstance(running: [1], foreground: nil, previous: 2) == 1)
         precondition(activeInstance(running: [], foreground: nil, previous: 2) == nil)
-        precondition(ClaudeNavigation.isAccountButton(role: "AXPopUpButton", labels: ["Test User\nPro  "]))
-        precondition(!ClaudeNavigation.isAccountButton(role: "AXPopUpButton", labels: ["More options for\nPro"]))
-        precondition(ClaudeNavigation.isAccountButton(role: "AXButton", labels: ["Example"], hasPopup: true, inFooter: true))
-        precondition(ClaudeNavigation.isAccountButton(role: "AXPopUpButton", labels: [], inFooter: true))
-        precondition(!ClaudeNavigation.isAccountButton(role: "AXButton", labels: ["Example"], inFooter: true))
-        precondition(!ClaudeNavigation.isAccountButton(role: "AXPopUpButton", labels: ["Usage: Weekly"], inFooter: true))
-        precondition(!ClaudeNavigation.isAccountButton(role: "AXPopUpButton", labels: ["More options for Pro", "Pro"], inFooter: true))
-        precondition(!ClaudeNavigation.isAccountButton(role: "AXButton", labels: ["Example"], hasPopup: true))
         precondition(CodexServer.loginURL("https://auth.openai.com/oauth/authorize") != nil)
         precondition(CodexServer.loginURL("https://chatgpt.com/login") != nil)
         precondition(CodexServer.loginURL("https://auth.openai.com.example.com/login") == nil)
@@ -367,12 +341,15 @@ struct DesktopTests {
         let readings = [
             Usage(short: Limit(91, reset: now.addingTimeInterval(60)), weekly: Limit(50), sampled: now),
             Usage(short: Limit(70), sampled: now),
-            Usage(short: Limit(0, reset: now)),
+            Usage(short: Limit(100, reset: now)),
             Usage(short: Limit(0), sampled: now.addingTimeInterval(-5 * 3600)),
             Usage(short: Limit(0), sampled: now, signedOut: true),
             Usage()
         ]
-        precondition(UsageWindow.short.averageRemaining(in: readings, at: now) == 19.5)
+        precondition(UsageWindow.short.averageRemaining(in: Array(readings.dropFirst(3)) + readings.prefix(2), at: now) == 19.5)
+        precondition(UsageWindow.short.averageRemaining(in: [readings[0], readings[2]], at: now) == 54.5, "After its reset, a window is unused.")
+        let passed = Limit(100, reset: now)!
+        precondition(passed.used(at: now) == 0 && passed.used(at: now.addingTimeInterval(-1)) == 100 && Limit(40)!.used(at: now) == 40)
         precondition(UsageWindow.weekly.averageRemaining(in: readings, at: now) == 50)
         precondition(UsageWindow.short.averageRemaining(in: [Usage(short: Limit(0), sampled: now)], at: now) == 100)
         precondition(UsageWindow.weekly.averageRemaining(in: [Usage(weekly: Limit(90))], at: now) == nil)
@@ -383,35 +360,24 @@ struct DesktopTests {
             .write(to: root.appendingPathComponent("plan-usage-history.json"))
         let claude = Usage.claude(at: root)
         precondition(claude.short?.used == 15 && claude.weekly == nil)
-        let labels = ["Plan usage limits Pro", "Current session", "Starts with your first message",
-                      "0% used", "Weekly limits", "All models", "Resets Wed 3:00 AM", "100% used",
-                      "Limit resets", "Usage credits", "Resets Fri, Jan 1, 1:00 AM GMT+1", "114% used"]
-        let reading = ClaudeReading.parse(labels, now: now)
-        precondition(reading?.short?.inactive == true && reading?.short?.reset == nil)
-        precondition(reading?.weekly?.used == 100)
-        let reset = reading!.weekly!.reset!
-        precondition(Calendar.current.component(.weekday, from: reset) == 4)
-        precondition(Calendar.current.component(.hour, from: reset) == 3)
-        precondition(ClaudeReading.reset("Resets in 2 hr 30 min", now: now) == now.addingTimeInterval(9000))
-        precondition(ClaudeReading.reset("Resets in 1h 2m", now: now) == now.addingTimeInterval(3720))
-        precondition(ClaudeReading.parse(["Usage credits", "90% used"], now: now) == nil)
-        let profile = ClaudeNavigation.profile("Example User\nFree")
-        precondition(profile?.name == "Example User" && profile?.plan == "Free")
-        precondition(ClaudeNavigation.profile("More options for Free") == nil)
-        precondition(ClaudeNavigation.email(in: ["Account", "Email: test+free@example.org"]) == "test+free@example.org")
-        let limited = ClaudeFreeStatus.read(notices: ["You've reached your message limit. Resets at 7 PM"], enabled: true, now: now)
-        precondition(limited.state == .limited && limited.notice == "Resets at 7 PM")
-        precondition(ClaudeFreeStatus.read(notices: [], enabled: true, now: now).state == .ready)
-        precondition(ClaudeFreeStatus.read(notices: [], enabled: false, now: now).state == .unknown)
-        precondition(ClaudeFreeStatus.read(notices: ["3 messages left"], enabled: true, now: now).notice == "3 messages left")
-        var free = ClaudeReading(displayName: "Example", plan: "Free", freeStatus: limited)
-        free.include(ClaudeReading(email: "free@example.org"))
-        var freeUsage = Usage(short: Limit(90), weekly: Limit(95))
+        let reset = now.addingTimeInterval(86_400)
+        let reading = ClaudeReading(short: Limit(0, inactive: true), weekly: Limit(100, reset: reset), sampled: now)
+        // Older versions saved more about a free account. The rest must still be read.
+        let older = Data(#"{"plan":"Free","displayName":"Example","email":"free@example.org","freeStatus":{"state":"Chat input enabled","checked":0}}"#.utf8)
+        var free = try! JSONDecoder().decode(ClaudeReading.self, from: older)
+        var freeUsage = Usage(sampled: now)
         free.apply(to: &freeUsage)
         precondition(freeUsage.email == "free@example.org" && freeUsage.displayName == "Example")
-        precondition(freeUsage.short == nil && freeUsage.weekly == nil && freeUsage.freeStatus?.state == .limited)
-        precondition(freeUsage.isFreePlan && Usage(plan: "free").isFreePlan)
-        precondition(!Usage(plan: "pro").isFreePlan && !Usage().isFreePlan)
+        precondition(freeUsage.isFreePlan && freeUsage.hasNoLimits && Usage(plan: "free").hasNoLimits)
+        var upgraded = Usage(short: Limit(3), weekly: Limit(4), sampled: now)
+        free.apply(to: &upgraded)
+        precondition(!upgraded.isFreePlan && upgraded.short?.used == 3 && upgraded.email == "free@example.org", "Only a paid plan has limits.")
+        free.include(ClaudeReading(short: Limit(5), sampled: now))
+        precondition(free.plan == nil && free.short?.used == 5)
+        free.include(ClaudeReading(plan: "Free"))
+        precondition(free.plan == "Free" && free.short == nil && free.sampled == nil)
+        precondition(!Usage(plan: "pro").isFreePlan && !Usage().isFreePlan && !Usage().hasNoLimits)
+        precondition(Usage(sampled: now).hasNoLimits && !Usage(weekly: Limit(0), sampled: now).hasNoLimits)
         precondition(["plus", "prolite", "enterprise_cbp_usage_based", "hc_consumption", "unknown"].map { Usage(plan: $0).planName }
                      == ["Plus", "Pro Lite", "Enterprise", nil, nil])
         func login(_ claims: String) -> Data {
@@ -422,48 +388,20 @@ struct DesktopTests {
         precondition(CodexSwitch.paidUntil(login(#"{"https://api.openai.com/auth":{"chatgpt_subscription_active_until":"1970-01-02T00:00:00+00:00"}}"#))
                      == Date(timeIntervalSince1970: 86_400))
         precondition(CodexSwitch.paidUntil(login(#"{"https://api.openai.com/auth":{}}"#)) == nil && CodexSwitch.paidUntil(Data("{}".utf8)) == nil)
-        print("Claude Free identity, status, notice and quota isolation passed")
+        print("Claude Free plan, upgrade and older saved readings passed")
         let identity = ClaudeReading(email: "test@example.org")
         var partial = identity
-        partial.include(reading!)
+        partial.include(reading)
         precondition(partial.email == identity.email && partial.weekly?.reset == reset)
         partial.include(identity)
         precondition(partial.short?.inactive == true && partial.sampled == now)
         var newer = Usage(short: Limit(24), weekly: Limit(1), sampled: reset.addingTimeInterval(1))
-        reading?.apply(to: &newer)
+        reading.apply(to: &newer)
         precondition(newer.short?.used == 24 && newer.short?.inactive == false && newer.weekly?.reset == nil)
         precondition(newer.weekly?.estimatedReset == reset.addingTimeInterval(604800))
         try! verifyUsageMonitor(root)
         try! verifyWorkspace(root)
         try! verifyClaudeWorkspace(root)
-        var prompts = 0
-        let denied = ClaudeSync(trusted: { false }, askForAccess: { prompts += 1 })
-        let account = DesktopAccount(client: .claude, profile: nil)
-        precondition(!ClaudeSync.Mode.observe.allowsSettings && !ClaudeSync.Mode.signIn.allowsSettings)
-        precondition(ClaudeSync.Mode.openAndSync.allowsSettings)
-        var silentUpdates = 0
-        denied.start(account) { silentUpdates += 1 }
-        precondition(silentUpdates == 1 && denied.message.isEmpty && !denied.needsPermission && !denied.running)
-        denied.start(account, mode: .signIn)
-        precondition(denied.needsPermission && prompts == 0)
-        var updates = 0
-        denied.start(account, mode: .openAndSync) { updates += 1 }
-        precondition(denied.needsPermission && !denied.running && updates == 1 && prompts == 1)
-        denied.start(account, mode: .openAndSync) { updates += 1 }
-        precondition(denied.needsPermission && updates == 2)
-        denied.cancel()
-        precondition(!denied.needsPermission && denied.message.isEmpty)
-        // This process is not Claude, so the resumed sync stops before touching any window.
-        var allowed = false
-        let resumed = ClaudeSync(trusted: { allowed }, askForAccess: { allowed = true })
-        resumed.start(account, app: .current, mode: .openAndSync)
-        precondition(resumed.needsPermission)
-        let deadline = Date().addingTimeInterval(10)
-        while resumed.needsPermission || resumed.running, Date() < deadline {
-            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
-        }
-        precondition(!resumed.needsPermission && resumed.message == "Open this Claude account to sync it.")
-        print("Claude denied-access refresh, access prompt, resumed sync and cancellation passed")
         var failed = false
         _ = NSApplication.shared
         if CommandLine.arguments.contains("--verify-accounts") {

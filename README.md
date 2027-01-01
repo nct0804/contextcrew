@@ -45,13 +45,13 @@
   <a href="#switch-accounts">Switch accounts</a> ·
   <a href="#benchmarks">Benchmarks</a> ·
   <a href="#faq">FAQ</a> ·
+  <a href="#disclaimer">Disclaimer</a> ·
   <a href="docs/guide.md">Guide</a> ·
   <a href="#how-you-can-contribute">Contribute</a>
 </p>
 
 **Contextcrew started with a simple problem: one person, several accounts.** Many people who code with agents have more than one:
 
-- **Plans that fit the work.** Two smaller plans, such as Codex Go and Plus, instead of one large Pro plan, because their use changes from month to month.
 - **Work and personal.** One account from an employer or client, and one of their own.
 - **Separate budgets.** Side projects, studies and client work, each on its own bill.
 
@@ -66,7 +66,7 @@ Contextcrew handles both from the menu bar, and you keep working in each agent�
 | **What carries over** | Your requests and the agent’s replies, in a new linked conversation | The same local conversations, complete |
 | **The app** | Your current agent keeps running | Codex or Claude restarts with the other account, after asking you |
 
-Thinking about a second plan? Read [what providers allow](#am-i-allowed) first. OpenAI limits how many paid accounts work on one device.
+Contextcrew is for your own accounts only. Before you add one, read [what providers allow](#am-i-allowed) and the [disclaimer](#disclaimer). OpenAI limits how many paid accounts work on one device.
 
 ## Switch agents
 
@@ -103,7 +103,7 @@ Conversations you hand over stay linked, numbered from the original to the lates
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/charts/switch-dark.svg">
-  <img src="docs/charts/switch-light.svg" width="100%" alt="Two Codex windows with sample data, one signed in as alex@example.com and one as studio@example.com. Clicking the account restarts Codex, and both windows list the same three conversations.">
+  <img src="docs/charts/switch-light.svg" width="100%" alt="Two Codex windows with sample data, one signed in to a personal account and one to a work account. Clicking the account restarts Codex, and both windows list the same three conversations.">
 </picture>
 
 <picture>
@@ -119,21 +119,17 @@ Conversations you hand over stay linked, numbered from the original to the lates
 
 Each account shows how much of its 5-hour and weekly limits is used and when they reset. At 100%, the limit is reached. Bars turn orange and then red as you get close, and Contextcrew can remind you. Codex also reports how long a plan is valid and how many limit resets you have left. Claude does not.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/charts/relay-dark.svg">
-  <img src="docs/charts/relay-light.svg" width="100%" alt="One real Codex conversation over 28 hours. The account changed seven times between accounts A, B and C, in the order A, B, C, A, B, C, B, C, while the conversation stayed the same.">
-</picture>
-
 **What has been tested**
 
-- **Codex:** used daily with several real accounts. In a check of one Mac’s history, 7 conversations had continued under another account, and 4 of them later returned to an earlier one ([E19](benchmarks/EXPERIMENTS.md#e19-same-conversation-different-codex-accounts-24-dec)).
-- **Claude Code:** tested with two real Claude Pro accounts. The newly added one listed existing sessions from 29 projects right away, all 347 saved conversations were intact, and work continued in the same conversations ([E33](benchmarks/EXPERIMENTS.md#e33-a-second-real-claude-account-31-dec)).
+- **Codex:** real conversations on one Mac continued under another account without starting over ([E19](benchmarks/EXPERIMENTS.md#e19-same-conversation-different-codex-accounts-24-dec)).
+- **Claude Code:** tested by adding a second real account. It listed existing sessions from 29 projects right away, all 347 saved conversations were intact, and work continued in the same conversations ([E33](benchmarks/EXPERIMENTS.md#e33-a-second-real-claude-account-31-dec)).
 
 **Good to know**
 
 - Switching Codex accounts also changes the login of the Codex command line. The login of the Claude Code command line stays as it is.
 - On the Claude side, this covers **Claude Code** only, because it stores conversations on your Mac. Claude Chat, chats on the web and cloud projects stay with their own account.
-- Usage can be cached or estimated. The Claude account your Claude Code is signed in to updates by itself. An added Claude account shows its email and plan by itself. Its usage updates after each reply in Claude Code while **Keep linked conversations up to date** is on. Without that, choose **Open and sync** and allow Accessibility access when asked.
+- Usage can be cached or estimated. The Claude account your Claude Code is signed in to updates by itself. An added Claude account shows its email and plan by itself. Its usage updates after each reply in Claude Code while **Keep linked conversations up to date** is on.
+- Claude accounts need Pro or higher. The Free plan has no Claude Code, so there is nothing to continue there and no usage to show.
 
 ## Private by design
 
@@ -192,7 +188,7 @@ Your agent can do this too. Send it this:
 
 > Install Contextcrew on my Mac by running the one-line install from https://github.com/nct0804/contextcrew.
 
-The app is then ready to use. Three things stay off until you turn them on yourself, because they change your other apps or your Mac: the plugin that [keeps linked conversations up to date](docs/guide.md#keep-using-the-same-two-conversations), **Open at login** and Accessibility access.
+The app is then ready to use. Two things stay off until you turn them on yourself, because they change your other apps or your Mac: the plugin that [keeps linked conversations up to date](docs/guide.md#keep-using-the-same-two-conversations), and **Open at login**.
 
 ### Install by hand
 
@@ -279,13 +275,13 @@ Conversations you started in the Codex or Claude Code command line also appear i
 <details>
 <summary><strong>Am I allowed to use several accounts?</strong></summary>
 
-Having more than one is allowed, with limits. Checked on 24 December 2026:
+Having more than one is allowed, with limits. Checked on 31 December 2026:
 
 - **OpenAI:** you [can have several accounts](https://help.openai.com/en/articles/20001068-using-multiple-chatgpt-accounts-on-web-and-mobile), each with its own plan. OpenAI also [limits how many paid accounts work on one device](https://help.openai.com/en/articles/20001559-understanding-card-and-device-limits-in-chatgpt). Go, Plus and Pro count toward that limit. Free, Business, Enterprise and Edu do not.
-- **Anthropic:** up to [three Claude accounts](https://support.claude.com/en/articles/8287232-verify-your-phone-number) can be verified with the same phone number.
+- **Anthropic:** its documentation describes [separate work and personal accounts](https://code.claude.com/docs/en/authentication) on one computer. Up to [three Claude accounts](https://support.claude.com/en/articles/8287232-verify-your-phone-number) can be verified with the same phone number.
 - **Both** forbid sharing an account with other people ([OpenAI](https://openai.com/policies/row-terms-of-use/), [Anthropic](https://www.anthropic.com/legal/consumer-terms)).
 
-The OpenAI terms also forbid circumventing rate limits. Asked about moving to a second paid account after reaching a limit, OpenAI support [could not give a definite answer](https://community.openai.com/t/can-i-use-two-plus-accounts/1412016). Contextcrew does not raise or remove any limit, does not switch accounts by itself, and cannot lift a device limit. If you mainly need more usage, a larger plan or extra credits is the safer choice. For work accounts, your employer’s rules apply too.
+The OpenAI terms also forbid circumventing rate limits, and Contextcrew is not intended for that. Asked about moving to a second paid account after reaching a limit, OpenAI support [could not give a definite answer](https://community.openai.com/t/can-i-use-two-plus-accounts/1412016). Contextcrew does not raise or remove any limit, does not switch accounts by itself, and cannot lift a device limit. If you need more usage, choose a larger plan or extra credits. For work accounts, your employer’s rules apply too.
 
 </details>
 
@@ -314,13 +310,6 @@ On your Mac. Contextcrew keeps the sign-in file of each saved Codex account in `
 <summary><strong>Does Contextcrew send my data anywhere?</strong></summary>
 
 Contextcrew has no server and no analytics. It asks the Codex and Claude software on your Mac for usage and account details, and those contact their own providers. The app asks GitHub whether a new version is out and downloads it from there, as does the [install script](install.sh). It sends nothing about you or your conversations.
-
-</details>
-
-<details>
-<summary><strong>Why does it ask for Accessibility access?</strong></summary>
-
-Only to read the email and usage shown in Claude Desktop when you choose **Open and sync**, or right after you add an account. You can leave it off: moving conversations and switching accounts work without it. An account’s email appears after its first message in Claude Code, and its usage too while **Keep linked conversations up to date** is on.
 
 </details>
 
@@ -369,11 +358,24 @@ Contextcrew is made by one person, and you can help without writing code. These 
 
 Issues are public. Please leave out sign-in files, account emails and private conversations.
 
-## Support and license
+## Disclaimer
 
-Contextcrew is free and open source under the [MIT License](LICENSE). If it saves you time, you can support its development.
+Contextcrew is for individuals who manage their own OpenAI and Claude accounts: accounts they own, and accounts an employer or client has given to them personally.
+
+It is **not** intended for:
+
+- sharing an account or its sign-in with other people
+- pooling accounts, or selling access to them
+- circumventing the terms of OpenAI or Anthropic, including their usage limits
+
+By using Contextcrew, you confirm that you are entitled to use every account you add, and that you follow the terms that apply to it. Providers can change their terms, and can restrict or suspend accounts. The authors are not responsible for misuse of Contextcrew or for violations of those terms.
 
 Contextcrew is an independent project. It is not affiliated with or endorsed by OpenAI, Anthropic or any other company named here. Product names and logos are trademarks of their owners.
+
+## Support and license
+
+Contextcrew is free and open source under the [MIT License](LICENSE). If it saves you time, you can support its development. Donations are voluntary and unlock nothing extra.
+
 <p align="center">
   <a href="https://buymeacoffee.com/nct0804">
     <img alt="Buy Me a Coffee" src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" width="150" height="42">
