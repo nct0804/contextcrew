@@ -90,11 +90,6 @@ flowchart LR
   <img src="../docs/charts/idle-light.svg" width="100%" alt="Processor use over 72 seconds. Last build: 17.45% of a core open, 19.12% closed, 190 MB of memory at peak. This release: 0.16% open, 0.03% closed, 53 MB.">
 </picture>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="../docs/charts/relay-dark.svg">
-  <img src="../docs/charts/relay-light.svg" width="100%" alt="One real Codex conversation over 28 hours. The account changed seven times between accounts A, B and C, in the order A, B, C, A, B, C, B, C, while the conversation stayed the same.">
-</picture>
-
 ## Earlier findings
 
 1. **The handoff text is rarely the expensive part.** One Codex turn that only says "Reply with OK." costs 24,968 input tokens with the user's connectors and skills loaded, and 20,614 without them. The 14,000-character handoff prompt adds about 3,700 tokens on top. On the Claude side, the median first request of a plain session already carries 91,408 tokens of context.
@@ -108,7 +103,7 @@ flowchart LR
 
 9. **A conversation can open ready to use in both directions.** Claude Code stored a trimmed 137 MB Codex conversation in 2.5 seconds without calling a model, and Claude Desktop opened it as earlier turns. It scored 6 of 6 on the same quiz as the prompt, for $0.31 instead of $0.27 (E17).
 10. **The app itself had to get lighter.** Its closed window used 19% of a processor core. The optimized build used 0.03% (E18, [performance.csv](data/performance.csv), [app-cpu-trace.csv](data/app-cpu-trace.csv)). An app in daily use needed [about 0.3%](recheck.md#processor-use-with-the-window-closed) while its closed window kept redrawing the list. That is fixed in 0.1.5 (E24).
-11. **A conversation continues across accounts.** In Codex, 7 of 16 real conversations had continued under another account, and 4 returned to an earlier one (E19). These counts are inferred and [change from one run to the next](recheck.md). With Claude Code, a newly added second account listed the existing sessions, and all 347 saved conversations were intact (E33).
+11. **A conversation continues across accounts.** In Codex, real conversations had continued under another account (E19). The accounts are inferred, and [how often it happened cannot be counted reliably](recheck.md). With Claude Code, a newly added second account listed the existing sessions, and all 347 saved conversations were intact (E33).
 
 ## What changed because of the measurements
 
@@ -162,7 +157,6 @@ The two runs used different models (gpt-6.2-sol and gpt-6.3-astra). The first re
 | [pingpong-chains.csv](data/pingpong-chains.csv) | Three five-hop Claude ↔ Codex chains (new session, return with a delta, import) and the native Codex → Claude runs, with per-hop tokens, cost, time and the cold-cache probes |
 | [return-tokens.csv](data/return-tokens.csv) | Going back against starting anew: six chains of seven messages, with tokens by kind, pauses and right answers (E25) |
 | [codex-first-turn-repeats.csv](data/codex-first-turn-repeats.csv) | Repeated prompt-vs-import pairs (E14) and the waiting test (E15), with an estimated credit cost per run |
-| [account-switches.csv](data/account-switches.csv) | One real Codex conversation that moved between three accounts, without names or text (E19) |
 | [live-handoffs.csv](data/live-handoffs.csv) | Eleven live handoffs: direction, method, prompt version, sizes, tokens, tool calls, time, outcome, finding |
 | [prompt-policy-versions.csv](data/prompt-policy-versions.csv) | Excerpt limits per prompt version and what each real-data sweep found |
 | [token-baselines.csv](data/token-baselines.csv) | Fixed costs, first-request context, resume costs, session sizes, compaction counts, limits |

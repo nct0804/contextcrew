@@ -375,9 +375,9 @@ enum ImportTests {
         var desktop = Usage(short: Limit(3), weekly: Limit(4), sampled: Date(timeIntervalSince1970: 50), scope: "Y.B")
         try saved().apply(to: &desktop)
         check(desktop.email == "b@example.org" && desktop.planName == "Pro" && desktop.short?.used == 3 && desktop.weekly?.used == 4)
-        UserDefaults.standard.set(try JSONEncoder().encode(ClaudeReading(email: "seen@example.org")), forKey: key)
+        UserDefaults.standard.set(try JSONEncoder().encode(ClaudeReading(plan: "Free", email: "seen@example.org")), forKey: key)
         ClaudeSync.save(identity!, for: id)
-        try check(saved().email == "seen@example.org" && saved().plan == "Pro", "What Claude Desktop showed stays.")
+        try check(saved().email == "b@example.org" && saved().plan == "Pro", "Claude Code knows the current name.")
 
         // A stand-in for Claude Code. Like the real one, it uses the folder it is given and does nothing without a sign-in.
         let tool = root.appendingPathComponent("claude"), calls = root.appendingPathComponent("calls")
@@ -397,17 +397,16 @@ enum ImportTests {
         ClaudeSync.save(fresh!, for: id)
         try check(saved().short?.used == 11 && saved().plan == "Pro")
 
-        let now = Date(timeIntervalSince1970: 10_000), old = Usage(short: Limit(1), sampled: now.addingTimeInterval(-600), scope: "A.B")
-        let new = Usage(short: Limit(2), sampled: now.addingTimeInterval(-10), scope: "A.B")
-        var free = Usage(scope: "C.D")
-        free.plan = "Free"
-        let counts = MenuApp.refreshCounts([(new, old), (new, new), (old, old), (free, free), (Usage(), nil), (nil, nil)], now: now)
-        check(counts.updated == 1 && counts.outdated == 3, "An account that cannot be read has no current usage: \(counts)")
-        check(MenuApp.refreshResult(updated: 0, outdated: 0, of: 4) == "Claude readings are up to date.")
-        check(MenuApp.refreshResult(updated: 1, outdated: 0, of: 4) == "New readings for 1 of 4 Claude accounts.")
-        check(MenuApp.refreshResult(updated: 0, outdated: 1, of: 4).hasPrefix("No current usage for 1 of 4."),
-              "A current account must not hide an outdated one.")
-        check(MenuApp.refreshResult(updated: 1, outdated: 1, of: 4).contains("No current usage for 1 of 4."))
+        let now = Date(timeIntervalSince1970: 10_000)
+        // The five-hour limit is reached, so no reply can bring a newer reading before the reset.
+        let full = Usage(short: Limit(100, reset: now.addingTimeInterval(60)), sampled: now.addingTimeInterval(-1200))
+        let expired = Usage(short: Limit(9), weekly: Limit(9), sampled: now.addingTimeInterval(-8 * 86_400))
+        let reset = Usage(short: Limit(100, reset: now), sampled: now.addingTimeInterval(-60))
+        let empty = Usage(sampled: now), free = Usage(plan: "Free")
+        func result(_ readings: Usage?..., pluginOn: Bool = true) -> String { MenuApp.refreshResult(readings, pluginOn: pluginOn, now: now) }
+        check(result(full, reset, empty, free).isEmpty, "Nothing is missing.")
+        check(result(full, expired).hasPrefix("No current usage for one account. It appears after"))
+        check(result(expired, nil, Usage(), pluginOn: false).hasPrefix("No current usage for 3 accounts. To get it"))
     }
 
     private static func findsClaude(at root: URL) throws {

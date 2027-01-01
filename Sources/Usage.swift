@@ -14,6 +14,10 @@ struct Limit: Codable, Equatable {
         used = percent
         self.reset = reset
     }
+
+    // Nothing is used right after a reset. Use on another device shows with the next reading.
+    func isReset(at now: Date) -> Bool { reset.map { $0 <= now } ?? false }
+    func used(at now: Date) -> Int { isReset(at: now) ? 0 : used }
 }
 
 // Poll file metadata so atomic replacements, missing folders and new profiles
@@ -45,7 +49,6 @@ struct ClaudeUsageMonitor {
 
 struct Usage: Equatable {
     var displayName: String?
-    var freeStatus: ClaudeFreeStatus?
     var email: String?
     var plan: String?
     var short: Limit?
@@ -59,6 +62,8 @@ struct Usage: Equatable {
     var resetsLeft: Int?
 
     var isFreePlan: Bool { plan?.lowercased() == "free" }
+    // Claude Desktop records an empty sample for an account without usage limits, such as a free one.
+    var hasNoLimits: Bool { isFreePlan || (sampled != nil && short == nil && weekly == nil) }
 
     var planName: String? {
         guard let plan = plan?.lowercased(), plan != "unknown" else { return nil }
@@ -160,10 +165,12 @@ enum UsageWindow: String, CaseIterable {
 
     func averageRemaining(in snapshots: [Usage], at now: Date) -> Double? {
         let readings = snapshots.compactMap { snapshot -> Int? in
-            guard !snapshot.signedOut, let limit = self == .short ? snapshot.short : snapshot.weekly,
-                  let expires = limit.reset ?? snapshot.sampled?.addingTimeInterval(duration), expires > now
-            else { return nil }
-            return 100 - limit.used
+            guard !snapshot.signedOut, let limit = self == .short ? snapshot.short : snapshot.weekly else { return nil }
+            // Without a reset time, the reading counts for as long as its window can last.
+            if limit.reset == nil {
+                guard let sampled = snapshot.sampled, sampled.addingTimeInterval(duration) > now else { return nil }
+            }
+            return 100 - limit.used(at: now)
         }
         guard !readings.isEmpty else { return nil }
         return Double(readings.reduce(0, +)) / Double(readings.count)

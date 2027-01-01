@@ -293,33 +293,31 @@ struct UsageBar: View {
     }
 }
 
-// The publisher's own logo, read from its installed app so that none is bundled here.
-struct ClientLogo: View {
+// Contextcrew's own mark for an agent, the robot of the banner and the figures. The providers allow
+// their logos only with their approval, so the name says which agent it is and the color repeats it.
+struct AgentRobot: View {
     let client: Client
-
-    @MainActor private static let logos: [Client:(image: NSImage, template: Bool)] = Client.allCases.reduce(into: [:]) { logos, client in
-        guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: client.bundleID) else { return }
-        let name = client == .codex ? "chatgptTemplate@2x.png" : "TrayIconTemplate@3x.png"
-        if let image = NSImage(contentsOf: app.appendingPathComponent("Contents/Resources/" + name)) {
-            logos[client] = (image, true)
-        } else {
-            logos[client] = (NSWorkspace.shared.icon(forFile: app.path), false)
-        }
-    }
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        Group {
-            if let logo = Self.logos[client] {
-                Image(nsImage: logo.image).renderingMode(logo.template ? .template : .original)
-                    .resizable().interpolation(.high).scaledToFit()
-                    // Claude's menu bar image has a wide margin.
-                    .scaleEffect(logo.template && client == .claude ? 1.3 : 1)
-                    .foregroundStyle(client == .claude ? Color(red: 0.85, green: 0.47, blue: 0.34) : .primary)
-            } else {
-                Image(systemName: client == .codex ? "terminal" : "text.bubble")
+        // Two points for each pixel, so the edges stay sharp on every display.
+        Pixels().fill(client.tint(scheme)).frame(width: 20, height: 14).accessibilityHidden(true)
+    }
+
+    private struct Pixels: Shape {
+        // Same as ROBOT in benchmarks/scripts/charts.py.
+        static let rows = ["....XX....", "....XX....", ".XXXXXXXX.", ".X......X.", "XX.X..X.XX", "XX......XX", ".XXXXXXXX."]
+
+        func path(in rect: CGRect) -> Path {
+            let size = rect.width / 10
+            return Path { path in
+                for (y, row) in Self.rows.enumerated() {
+                    for (x, pixel) in row.enumerated() where pixel == "X" {
+                        path.addRect(CGRect(x: rect.minX + CGFloat(x) * size, y: rect.minY + CGFloat(y) * size, width: size, height: size))
+                    }
+                }
             }
         }
-        .frame(width: 17, height: 17).accessibilityHidden(true)
     }
 }
 
@@ -340,10 +338,9 @@ struct Meters: View {
     }
 
     private func row(_ window: UsageWindow, _ limit: Limit?) -> some View {
-        let expired = (limit?.reset ?? .distantFuture) <= now
-        let used = expired ? nil : limit?.used
+        let used = limit?.used(at: now)
         let percent = used.map { remaining ? 100 - $0 : $0 }
-        let caption = caption(limit, expired: expired)
+        let caption = caption(limit)
         return GridRow {
             Text(window.abbreviation).fontWeight(.semibold).gridColumnAlignment(.leading).accessibilityHidden(true)
             UsageBar(used: used.map(Double.init), remaining: remaining)
@@ -360,13 +357,14 @@ struct Meters: View {
         }
     }
 
-    // The local time is optional. A missing or overdue reset is always explained.
-    private func caption(_ limit: Limit?, expired: Bool) -> String? {
+    // The local time is optional. A missing or passed reset is always explained.
+    private func caption(_ limit: Limit?) -> String? {
         func time(_ date: Date) -> String {
             let hour = Date.FormatStyle.dateTime.hour().minute()
-            return date.formatted(date.timeIntervalSince(now) < 86_400 ? hour : hour.day().month(.abbreviated))
+            let isNear = date > now ? date.timeIntervalSince(now) < 86_400 : Calendar.current.isDate(date, inSameDayAs: now)
+            return date.formatted(isNear ? hour : hour.day().month(.abbreviated))
         }
-        if expired { return "Refresh due" }
+        if let limit, let reset = limit.reset, limit.isReset(at: now) { return showClock ? "Reset " + time(reset) : "Reset" }
         if let reset = limit?.reset { return showClock ? "Resets " + time(reset) : nil }
         if let estimate = limit?.estimatedReset, estimate > now { return showClock ? "Est. " + time(estimate) : nil }
         return limit?.inactive == true ? "Starts on first message" : "Reset unavailable"
@@ -380,7 +378,6 @@ struct AccountsView: View {
 
     @Environment(\.colorScheme) private var colorScheme
     @ObservedObject var owner: MenuApp
-    @ObservedObject var sync: ClaudeSync
     @AppStorage("provider") private var client: Client = .codex
     @AppStorage("maskEmails") private var mask = false
     @AppStorage("refreshMinutes") private var minutes = 5
@@ -431,26 +428,29 @@ struct AccountsView: View {
     }
 
     private var canRefreshClaude: Bool {
-        !sync.running && !owner.switchingClaude && owner.adding != .claude && opening == nil
+        !owner.switchingClaude && owner.adding != .claude && opening == nil
     }
 
     private func refreshDesktop() {
         now = Date()
         owner.refreshUsage()
-        guard client == .claude, canRefreshClaude,
-              let account = accounts.first(where: { $0.id == owner.activeIDs[.claude] })
-                ?? accounts.first(where: selected) ?? accounts.first else { return }
-        owner.syncClaude(account)
     }
 
     private func open(_ account: DesktopAccount) {
         guard opening == nil else { return }
         error = ""
+        opening = account.id
         if account.client == .claude {
-            startSync(account)
+            owner.openClaude(account) { result in
+                opening = nil
+                switch result {
+                case .success: owner.refreshUsage()
+                case .failure(let failure):
+                    if !(failure is CancellationError) { owner.signInError = failure.localizedDescription }
+                }
+            }
             return
         }
-        opening = account.id
         owner.openCodex(account) { failure in
             opening = nil
             if let failure, !(failure is CancellationError) { owner.signInError = failure.localizedDescription }
@@ -476,7 +476,7 @@ struct AccountsView: View {
         if snapshot == nil { return "Checking account…" }
         if snapshot?.signedOut == true { return "Sign in on Desktop" }
         if account.client == .claude && snapshot?.scope != nil {
-            return sync.running ? "Checking Claude email…" : "Claude · Email unavailable"
+            return "Claude account \((owner.accounts(for: .claude).firstIndex { $0.id == account.id } ?? 0) + 1)"
         }
         return account.client == .claude ? "Claude Desktop" : "Email unavailable"
     }
@@ -529,6 +529,11 @@ struct AccountsView: View {
         .font(.caption).monospacedDigit().foregroundStyle(.secondary)
     }
 
+    private func detail(_ text: String) -> some View {
+        Text(text).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
     private func card(_ account: DesktopAccount) -> some View {
         let data = owner.usage[account.id] ?? Usage()
         let isSelected = account.id == highlighted(account.client)
@@ -539,8 +544,7 @@ struct AccountsView: View {
                         .font(.callout.weight(.semibold))
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
-                    // The line below already names a free plan.
-                    if !data.isFreePlan, let plan = data.planName {
+                    if let plan = data.planName {
                         Text(plan).font(.caption).foregroundStyle(.secondary).fixedSize()
                     }
                     Spacer(minLength: 8)
@@ -550,25 +554,16 @@ struct AccountsView: View {
                         status(account)
                     }
                 }
-                if data.isFreePlan {
-                    HStack(spacing: 4) {
-                        Text("Free")
-                        if let status = data.freeStatus {
-                            Text("·").accessibilityHidden(true)
-                            if status.state == .limited {
-                                Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.orange).accessibilityHidden(true)
-                                Text(status.label).foregroundStyle(.primary)
-                            } else {
-                                Text(status.label)
-                            }
-                            Spacer()
-                            Text("Checked \(status.checked, format: .dateTime.hour().minute())")
-                        }
-                    }.font(.caption).foregroundStyle(.secondary)
-                }
-                if !data.signedOut, !data.isFreePlan || (account.client == .codex && (data.short != nil || data.weekly != nil)) {
-                    Meters(usage: data, now: now)
-                    footer(account, data)
+                if account.client == .claude, data.hasNoLimits {
+                    detail("No usage to show. Claude Code needs Pro or higher.")
+                } else if !data.signedOut {
+                    if account.client == .claude, data.scope != nil, data.email == nil, data.displayName == nil {
+                        detail("Its email appears after your first message in Claude Code.")
+                    }
+                    if account.client == .claude || !data.isFreePlan || data.short != nil || data.weekly != nil {
+                        Meters(usage: data, now: now)
+                        footer(account, data)
+                    }
                 }
             }
             .padding(.horizontal, 12).padding(.vertical, 9)
@@ -602,7 +597,6 @@ struct AccountsView: View {
                               running: client == .claude ? owner.refreshingClaudeUsage : owner.refreshingUsage) {
                     if client == .claude {
                         now = Date()
-                        sync.message = ""
                         owner.refreshClaudeUsage()
                     } else {
                         refreshDesktop()
@@ -636,7 +630,7 @@ struct AccountsView: View {
                     Button { client = provider } label: {
                         HStack(spacing: 10) {
                             HStack(spacing: 6) {
-                                ClientLogo(client: provider)
+                                AgentRobot(client: provider)
                                 Text(provider.title).font(.callout.weight(.semibold)).fixedSize()
                             }
                             VStack(spacing: 3) {
@@ -666,21 +660,7 @@ struct AccountsView: View {
 
     private var accountList: some View {
         VStack(spacing: 12) {
-            if client == .claude && !sync.message.isEmpty {
-                Notice(message: sync.message) {
-                    if sync.needsPermission {
-                        Button("Settings") {
-                            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
-                                NSWorkspace.shared.open(url)
-                            }
-                        }
-                        Button("Show app") {
-                            NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
-                        }
-                    }
-                    Button(sync.running ? "Stop" : "Dismiss") { sync.cancel() }
-                }
-            } else if client == .claude && !owner.claudeUsageMessage.isEmpty {
+            if client == .claude && !owner.claudeUsageMessage.isEmpty {
                 Notice(message: owner.claudeUsageMessage) {
                     Button("Dismiss") { owner.claudeUsageMessage = "" }
                 }
@@ -701,6 +681,10 @@ struct AccountsView: View {
                 }.padding(12).panel()
             } else if confirmClaude && client == .claude {
                 VStack(alignment: .leading, spacing: 12) {
+                    Label("Use an account with Claude Pro or higher", systemImage: "exclamationmark.triangle.fill")
+                        .font(.callout.weight(.semibold)).symbolRenderingMode(.multicolor)
+                    Text("The Free plan has no Claude Code, so Contextcrew can’t continue conversations there or show its usage.")
+                        .font(.callout).fixedSize(horizontal: false, vertical: true)
                     Text("Finish active work first. Contextcrew will quit Claude and reopen it for sign-in. Local Code projects and transcripts are shared. Chat and cloud Projects stay separate.")
                         .font(.callout).fixedSize(horizontal: false, vertical: true)
                     HStack {
@@ -822,7 +806,6 @@ struct AccountsView: View {
         guard let profile = account.profile else { return }
         do {
             try owner.remove(profile)
-            sync.cancel()
             let defaults = UserDefaults.standard
             for key in defaults.dictionaryRepresentation().keys where key.hasPrefix("claudeReading." + account.id + ".") {
                 defaults.removeObject(forKey: key)
@@ -830,23 +813,6 @@ struct AccountsView: View {
             editing = nil
             error = ""
         } catch { self.error = error.localizedDescription }
-    }
-
-    private func startSync(_ account: DesktopAccount, mode: ClaudeSync.Mode = .observe) {
-        sync.cancel()
-        opening = account.id
-        editing = nil
-        section = .accounts
-        let completion: (Result<NSRunningApplication, Error>) -> Void = { result in
-            opening = nil
-            switch result {
-            case .success(let app):
-                owner.syncClaude(account, app: app, mode: mode)
-            case .failure(let failure):
-                if !(failure is CancellationError) { owner.signInError = failure.localizedDescription }
-            }
-        }
-        owner.openClaude(account, completion: completion)
     }
 
     private func note(_ text: String) -> some View {
@@ -876,23 +842,13 @@ struct AccountsView: View {
                     status(account)
                 }
                 if account.client == .claude {
-                    note("Refresh checks saved usage for every Claude profile without opening Claude.")
-                    note("Open and sync uses Accessibility to open Claude’s account menu and Usage settings. Keep the Chat sidebar visible.")
+                    note("Usage updates after each reply in Claude Code while Keep linked conversations up to date is on, and when Claude starts.")
                 } else {
                     note("Open Codex to manage this sign-in.")
                     note("Codex accounts share local projects and chats. Edits and deletions apply to all accounts.")
                 }
-                if account.client == .claude || account.profile != nil {
-                    HStack {
-                        if account.profile != nil {
-                            Button("Remove from Contextcrew…", role: .destructive) { removing = true }
-                        }
-                        Spacer()
-                        if account.client == .claude {
-                            Button("Open and sync") { startSync(account, mode: .openAndSync) }
-                                .buttonStyle(.borderedProminent).disabled(sync.running || owner.switchingClaude)
-                        }
-                    }
+                if account.profile != nil {
+                    Button("Remove from Contextcrew…", role: .destructive) { removing = true }
                 }
             }
         }.padding(12).panel()

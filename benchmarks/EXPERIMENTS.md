@@ -128,8 +128,8 @@ Every experiment behind [the benchmark data](README.md), in the order it ran. Da
 ## E19. Same conversation, different Codex accounts (24 Dec)
 
 **Question:** does a Codex conversation really continue after an account switch, or does it start over?
-**Setup:** read only, on one Mac’s real Codex history. Transcripts do not name the account, but they record when the weekly limit resets, and that time differs per account. A second reset time that appears while the first window is still open means another account answered in the same conversation. Subagent runs, `codex exec` runs, forks and transcripts with more than one header were left out. Script: [account_switches.py](scripts/account_switches.py). The conversation in the figure is in `account-switches.csv`.
-**Result:** of 16 main conversations that qualified, 7 continued under another account, with 22 account changes in total. 4 of them returned to an account used earlier. Separately, the app’s own check confirmed 6 saved sign-ins for 5 different accounts without changing them.
+**Setup:** read only, on one Mac’s real Codex history. Transcripts do not name the account, but they record when the weekly limit resets, and that time differs per account. A second reset time that appears while the first window is still open means another account answered in the same conversation. Subagent runs, `codex exec` runs, forks and transcripts with more than one header were left out. Script: [account_switches.py](scripts/account_switches.py).
+**Result:** yes. Several of the conversations that qualified had continued under another account, and some later returned to an earlier one. Exact counts are left out, because they [change from one run to the next](recheck.md). Separately, the app’s own check confirmed every saved sign-in without changing it.
 **Limits:** the account is inferred from the reset time, and the transcripts do not say which tool made each switch. No answers were graded. Claude is not covered here, see [E33](#e33-a-second-real-claude-account-31-dec).
 **Decision:** the README says "same conversation" for accounts.
 
@@ -325,14 +325,34 @@ With the four subagents, 0.1.7 needs 69% in the first two seconds, to read the t
 ## E33. A second real Claude account (31 Dec)
 
 **Question:** does a newly added Claude account show the existing Claude Code projects and sessions, is that Contextcrew’s doing, and does anything get lost?
-**Setup:** one Mac with a real Claude Pro account in use. A second, newly signed-in Pro account was added through Contextcrew. A read-only script recorded the size and a checksum of every transcript before and after. The session lists of Claude Desktop were then compared by session ID, without reading any messages.
+**Setup:** one Mac with a real Claude account in use. A second, newly signed-in account was added through Contextcrew. A read-only script recorded the size and a checksum of every transcript before and after. The session lists of Claude Desktop were then compared by session ID, without reading any messages.
 
 | Claude Desktop’s session lists | Sessions listed | Also in the first account’s list |
 | --- | ---: | ---: |
-| Four lists of accounts signed in by hand, without Contextcrew | 143, 37, 5 and 1 | 0 between any two |
-| The second Pro account, added through Contextcrew | 136 | 134 of 143 |
+| The first account, signed in by hand | 143 | |
+| Any other account signed in by hand, without Contextcrew | fewer | 0 |
+| The second account, added through Contextcrew | 136 | 134 of 143 |
 
 **Result:** the new account listed sessions from 29 project folders as soon as it was added. All 347 Claude Code conversations, 42 subagent transcripts and 881 Codex transcripts still had their earlier content. A conversation that was open during the switch went on under the new account, and so did a second one.
 **Why:** Claude Desktop keeps one session list per account and organization, while the transcripts are in one shared folder. Contextcrew links the new account to that folder and adds the missing list entries. 129 of the 136 entries hold only the fields that Contextcrew writes. The empty list without it is [known](https://github.com/anthropics/claude-code/issues/74662) and has been [reported before](https://github.com/anthropics/claude-code/issues/60544).
 **The fault:** 9 sessions were missing because Claude had not saved a model for them. 0.1.8 adds these too, at the next switch. That is covered by an automated test and has not been seen in the real app yet.
-**Limits:** one Mac and one recorded switch, from the first Pro account to the second. The way back to the first one was not recorded. This covers Claude Code sessions stored on the Mac. Claude Chat, cloud projects and cloud sessions stay with their own account.
+**Limits:** one Mac and one recorded switch, from the first account to the second. The way back to the first one was not recorded. This covers Claude Code sessions stored on the Mac. Claude Chat, cloud projects and cloud sessions stay with their own account.
+
+## E34. Going on in another Claude account (31 Dec)
+
+**Question:** after a switch to another Claude account, Claude Code says “Claude can't use thinking from another organization”. Does Contextcrew cause this, is anything lost, and what does it cost?
+**Setup:** the logs of 349 local Claude sessions, read only. Then eight small runs with Claude Code 2.1.358 and Opus 5.6. Six of them continued a shortened copy of a conversation: its thinking came from one account, and Claude Code was signed in to the other.
+
+| Continued conversation | Warning |
+| --- | --- |
+| Thinking from the same account | no |
+| Thinking from the other account | yes, 3 of 3 runs |
+| The same, continued once more | not repeated |
+| The other account’s text without its thinking | no |
+| Its thinking, without the record of the account | no |
+
+All runs got an answer, and the thinking stayed in the file.
+
+**Result:** the cause is the account, not what Contextcrew adds. Two real conversations got the warning, once each. One of them never had an update from Contextcrew. Contextcrew makes the switch possible, because its Claude accounts share one projects folder. Anthropic [ties the thinking of some models to an account](https://platform.claude.com/docs/en/build-with-claude/preserved-thinking#account-bound-thinking), Opus 5.6 among them, and leaves it out elsewhere. Messages, tool calls and results stay. A handoff from Codex has no thinking to lose.
+**Cost:** in one conversation, 11 minutes after the last reply, the first request in the new account wrote 128,590 tokens to the cache and read 67,431. The request before the switch wrote 711 and read 188,394. From the second request on, it wrote 208 to 6,336.
+**Limits:** one real switch with a warm cache. The other came three hours later, when the cache had probably expired anyway. Whether answers get worse without the earlier thinking was not measured. Going back to the first account was not tried; Anthropic says that its thinking counts again there. Anthropic also says that a conversation from another organization can fail with error 403, which did not happen here.

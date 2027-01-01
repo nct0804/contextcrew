@@ -12,7 +12,7 @@ if [ -z "$identity" ]; then
             echo "Set CONTEXTCREW_SIGN_IDENTITY to preserve the existing signing identity." >&2
             exit 1
         fi
-        echo "Using ad hoc signing. macOS may require Accessibility approval again." >&2
+        echo "Using ad hoc signing." >&2
         identity=-
     fi
 fi

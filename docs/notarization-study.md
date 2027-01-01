@@ -29,18 +29,15 @@ Today a browser download is blocked on first open, and the user has to choose **
 
 The `curl` install line shows no warning today and would not change.
 
-Inference, to be tested: Accessibility approval should survive updates once every release is signed with the same Developer ID, because the signing requirement stays stable. [The guide](guide.md#update-and-uninstall) says updates may currently ask again.
-
 ## Hardened Runtime and our code
 
 Apple says it [does not affect most apps](https://developer.apple.com/documentation/security/hardened-runtime). Reading the source, I expect Contextcrew to need no entitlements:
 
 - It runs `codex`, `claude` and `lsof` as separate processes.
-- It drives Claude through the Accessibility API, which the user approves in System Settings.
 - It opens a `.command` file in Terminal. No Apple events are sent.
 - It loads no plug-ins and generates no code at run time.
 
-This is from reading the code. A signed build still has to be checked by hand: Claude sync, usage readings, imports and **Continue in Terminal**.
+This is from reading the code. A signed build still has to be checked by hand: usage readings, imports and **Continue in Terminal**.
 
 ## Changes needed
 
@@ -77,4 +74,4 @@ Apple reports that [98 percent of submissions finish within 15 minutes](https://
 
 ## Decide before the first signed release
 
-The bundle identifier is `io.github.nct0804.contextcrew`. It was changed in 0.1.3, which also moves saved preferences, so signing does not need another change. Moving to a Developer ID will probably ask users to approve Accessibility once more.
+The bundle identifier is `io.github.nct0804.contextcrew`. It was changed in 0.1.3, which also moves saved preferences, so signing does not need another change.
