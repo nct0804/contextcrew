@@ -13,17 +13,16 @@ import re
 import subprocess
 from html import escape
 from pathlib import Path
-from statistics import mean, median
+from statistics import median
 
 ROOT = Path(__file__).resolve().parents[2]
 DATA, DOCS = ROOT / "benchmarks/data", ROOT / "docs"
 OUT = DOCS / "charts"
 THEMES = {
-    "light": dict(ink="#0f1412", soft="#5c6661", line="#d5dbd8", faint="#f3f6f4", track="#e3e8e5", page="#ffffff", miss="#c2410c", main="#1c7a54", other="#b3bcb7", claude="#a84721", codex="#145cc7"),
-    "dark": dict(ink="#f0f4f2", soft="#99a39e", line="#333b38", faint="#171e1b", track="#29312e", page="#0b1210", miss="#fb923c", main="#57c492", other="#56605b", claude="#f29e75", codex="#85bdff"),
+    "light": dict(ink="#0f1412", soft="#5c6661", line="#d5dbd8", faint="#f3f6f4", track="#e3e8e5", page="#ffffff", miss="#c2410c", main="#1c7a54", other="#b3bcb7"),
+    "dark": dict(ink="#f0f4f2", soft="#99a39e", line="#333b38", faint="#171e1b", track="#29312e", page="#0b1210", miss="#fb923c", main="#57c492", other="#56605b"),
 }
 W = 1000
-ROBOT = ["....XX....", "....XX....", ".XXXXXXXX.", ".X......X.", "XX.X..X.XX", "XX......XX", ".XXXXXXXX."]
 
 
 def rows(name):
@@ -61,12 +60,6 @@ class Figure:
     def bar(self, x, y, w, h, color, radius=4):
         w, r = max(w, 2), min(radius, w, h / 2)
         self.add(f'<path d="M{x:.1f} {y:.1f}h{w - r:.1f}q{r} 0 {r} {r}v{h - 2 * r:.1f}q0 {r} {-r} {r}h{r - w:.1f}z" fill="{self.t[color]}"/>')
-
-    def robot(self, x, y, color, cell=4):
-        for j, line in enumerate(ROBOT):
-            for i, char in enumerate(line):
-                if char == "X":
-                    self.rect(x + i * cell, y + j * cell, cell + .2, cell + .2, color)
 
     def note(self, y, lead, lines):
         self.rule(y)
@@ -160,71 +153,6 @@ def handoffs(method):
 
 def middle(runs, key):
     return median(float(r[key]) for r in runs)
-
-
-def results(f):
-    ours, notes = handoffs("crewwork"), handoffs("notes")
-    f.title("Under half the time. A third of the writing.", "Against keeping a HANDOFF.md.")
-    x, w = 250, 560
-    f.rect(x, 107, 12, 12, "main", 2)
-    f.mono(x + 20, 118, "Contextcrew")
-    f.rect(x + 130, 107, 12, 12, "track", 2)
-    f.mono(x + 150, 118, "HANDOFF.md = 100%")
-    f.rule(132)
-    y = 150
-    for name, note, key, shown in (("Time", "there and back", "seconds", "{:.0f} s"), ("Text the agents write", "tokens", "output", "{:,.0f}"),
-                                   ("Read from the cache", "tokens", "cached", "{:,.0f}"), ("Read anew", "tokens", "uncached", "{:,.0f}")):
-        mine, other = middle(ours, key), middle(notes, key)
-        f.text(0, y + 17, name, 16, weight=600)
-        f.mono(0, y + 36, note, 12.5)
-        f.bar(x, y + 8, w, 24, "track")
-        f.bar(x, y + 8, w * mine / other, 24, "main")
-        f.text(x + w * mine / other - 12, y + 25.5, shown.format(mine), 15, "page", 600, "end")
-        f.mono(x + w + 10, y + 25, shown.format(other), 13)
-        f.text(W, y + 30, f"{100 * (mine / other - 1):.0f}%".replace("-", "\u2212"), 30, weight=600, anchor="end", spacing=-1)
-        y += 62
-    f.note(y + 6, "Method.", ["Median of 15 runs each, on one Mac. Every bar is a share of what the notes file took.", "Data: handoff-compare.csv, handoff-compare-016.csv"])
-    f.save("results")
-
-
-def flow(f):
-    f.title("Tool output stays behind.", "The conversation moves on.")
-    top, left, right = 184, 330, 610
-    for x, agent, color, size in [(0, "Codex", "codex", "messages and tool output"), (right, "Claude", "claude", "messages, as earlier turns")]:
-        f.robot(x, 108, color)
-        f.text(x + 54, 125, agent, 19, weight=600, spacing=-0.3)
-        f.mono(x + 54, 144, size)
-        f.rule(162, x, left if x == 0 else W - right)
-    # (kind, width): messages move on, tool output stays.
-    rows_ = [("goal", 210), ("tool", 3), ("ask", 150), ("tool", 4), ("ask", 185), ("tool", 5), ("ask", 130), ("tool", 3), ("last", 200), ("last", 270)]
-    y, picks = top, []
-    for kind, size in rows_:
-        if kind == "tool":
-            for i in range(size):
-                f.rect(18, y, [290, 240, 305, 265, 200][i], 4, "line")
-                y += 9
-            y += 7
-        else:
-            f.rect(0, y, 4, 12, "main")
-            f.rect(18, y + 1, size, 10, "main")
-            picks.append((y + 6, size, kind))
-            y += 24
-    bottom = y
-    names = {0: "your goal, in your words", 1: "requests and replies", 4: "the latest messages"}
-    for i, (y0, size, kind) in enumerate(picks):
-        y1 = top + 16 + i * 25 + (28 if i else 0) + (28 if i > 3 else 0)
-        f.add(f'<path d="M{size + 28} {y0}H{left}C{left + 130} {y0} {right - 140} {y1} {right - 12} {y1}" fill="none" stroke="{f.t["main"]}" stroke-width="1.3" stroke-opacity=".55"/>')
-        f.rect(right, y1 - 6, 4, 12, "main")
-        f.rect(right + 18, y1 - 5, size, 10, "main")
-        if i in names:
-            f.mono(right + 18, y1 - 15, names[i], 12.5)
-    box = bottom - 50
-    f.add(f'<rect x="{right}" y="{box}" width="{W - right - 1}" height="44" rx="10" fill="none" stroke="{f.t["ink"]}" stroke-width="1.5"/>')
-    f.rect(right + 18, box + 13, 2, 18, "main")
-    f.text(right + 28, box + 27, "Type your next request", 15, "soft")
-    f.note(bottom + 16, "Reading the figure.", ["Green moves to the new session, grey tool output stays in the old one. Claude to Codex",
-                                               "works the same way. A sketch, not to scale."])
-    f.save("flow")
 
 
 def memory(f):
@@ -330,54 +258,34 @@ def away(f):
     f.save("away")
 
 
-def switch(f):
-    f.title("Switch the account.", "Keep the conversation.")
-    chats = [("Add Apple Pay to the checkout", "checkout-web"), ("Fix the flaky payment tests", "checkout-web"), ("Update the icon set", "design-system")]
-    width, top, bottom = 390, 112, 356
-    for x, account, address in ((0, "Personal", "alex@example.com"), (W - width - 1, "Work", "alex@studio.example")):
-        f.add(f'<rect x="{x + 1}" y="{top}" width="{width - 1}" height="{bottom - top}" rx="14" fill="none" stroke="{f.t["line"]}" stroke-width="1.5"/>')
-        f.robot(x + 20, top + 20, "codex", 3)
-        f.text(x + 62, top + 30, account, 16, weight=600)
-        f.mono(x + 62, top + 49, f"Codex, {address}", 12.5)
-        f.rule(top + 66, x + 1, width - 1)
-        for i, (name, project) in enumerate(chats):
-            y = top + 78 + i * 53
-            if i == 0:
-                f.rect(x + 12, y, width - 24, 48, "faint", 8)
-                f.rect(x + 12, y + 8, 4, 32, "main", 2)
-            f.text(x + 28, y + 21, name, 15, weight=600 if i == 0 else 500)
-            f.mono(x + 28, y + 39, project, 12)
-    middle, y = W / 2, top + 102
-    f.text(middle, y - 34, "Click the account", 15, weight=600, anchor="middle")
-    f.add(f'<path d="M{width + 16} {y}H{W - width - 18}m-9 -6l9 6l-9 6" fill="none" stroke="{f.t["main"]}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>')
-    for i, line in enumerate(("Codex restarts,", "after asking you")):
-        f.mono(middle, y + 28 + i * 18, line, 12.5, anchor="middle")
-    f.note(bottom + 24, "Reading the figure.", ["A sketch with sample data. Both accounts open the same conversations, stored on your Mac.",
-                                                "Nothing is copied or summarized."])
-    f.save("switch")
-
-
-def returning(f):
-    data = rows("desktop-relay")
-    facts = data[-1]
-    f.title(f"{len(data) - 1} handoffs. Still two conversations.", f"{facts['correct']} of {facts['checks']} facts were right at the end.")
-    x0, step, lanes = 176, 88, {"claude": 170, "codex": 258}
-    f.mono(0, 114, "One message in each column, in the order they were sent")
-    for agent, name in (("claude", "Claude Code"), ("codex", "Codex")):
-        f.robot(0, lanes[agent] - 14, agent, 3)
-        f.text(40, lanes[agent] + 5, name, 15, weight=600)
-        f.add(f'<path d="M{x0 - 24} {lanes[agent]}H{W}" stroke="{f.t["line"]}" stroke-dasharray="2 5"/>')
-    points = [(x0 + i * step, lanes[r["agent"]]) for i, r in enumerate(data)]
-    f.add('<path d="M' + "L".join(f"{x} {y}" for x, y in points) + f'" fill="none" stroke="{f.t["main"]}" stroke-width="2" stroke-linejoin="round"/>')
-    for (x, y), r in zip(points, data):
-        up = r["agent"] == "claude"
-        f.add(f'<circle cx="{x}" cy="{y}" r="9" fill="{f.t[r["agent"]]}"/>')
-        label = "start" if r["phase"] == "seed" else f"{r['correct']}/{r['checks']}"
-        f.mono(x, y - 20 if up else y + 33, label, 14, "ink", 600, anchor="middle")
-    f.note(320, "Method.", ["Facts asked for and answered correctly, typed by hand in both desktop apps. One short test, one Mac,",
-                            "nothing to compare it with. Some switches used the menu, some only the window. Data: desktop-relay.csv"])
-    f.save("return")
-
+# Who is at work, from left to right, above the one thing that stays.
+def agents(f):
+    names = ["Claude Code", "Codex"]
+    parts = [(0, 15, "Plan"), (1, 33, "Build"), (0, 9, "Review"), (1, 12, "Fix"), (0, 31, "Tests and docs")]
+    f.title("The agent changes.", "The task never starts over.")
+    x0, top, step, thick = 150, 152, 52, 30
+    scale, x, last = (W - x0) / sum(p[1] for p in parts), x0, None
+    f.mono(0, 118, "One task, from plan to done")
+    f.rule(130)
+    for i, name in enumerate(names):
+        y = top + i * step
+        f.text(0, y + 20, name, 15, weight=600)
+        f.add(f'<path d="M{x0} {y + thick / 2}H{W}" stroke="{f.t["line"]}" stroke-width="1.5" stroke-dasharray="2 5"/>')
+    for lane, width, work in parts:
+        y = top + lane * step
+        if last is not None:
+            f.add(f'<path d="M{x:.1f} {last + thick / 2}V{y + thick / 2}" stroke="{f.t["main"]}" stroke-width="2"/>')
+        f.rect(x, y, width * scale, thick, "main", 4)
+        f.text(x + 12, y + 20, work, 14, "page", 600)
+        x, last = x + width * scale, y
+    y = top + len(names) * step + 6
+    f.text(0, y + 20, "Your task", 15, weight=600)
+    f.rect(x0, y, W - x0, thick, "other", 4)
+    f.mono(x0, y + 51, "start")
+    f.mono(W, y + 51, "same task, explained once", anchor="end")
+    f.note(y + 74, "Reading the figure.", ["A sketch of one way to work, not a recording. Stay with an agent as long as you like, and",
+                                           "switch when another one suits the next step."])
+    f.save("agents")
 
 
 def again(f):
@@ -397,59 +305,56 @@ def again(f):
 
 
 def compared(f):
-    routes = (("claude", "claude", "Claude to Claude"), ("claude", "codex", "Claude to Codex"), ("codex", "claude", "Codex to Claude"))
-    f.title("Nothing lost in 15 of 15 runs.", "Written handoffs missed something in 6 to 9.")
-    x0, step, gap, r = 176, 38, 22, 13
-    f.mono(W, 118, "Facts known", anchor="end")
-    for i, (_, _, name) in enumerate(routes):
-        f.mono(x0 - r + i * (5 * step + gap), 118, name)
-    f.rule(132)
-    y = 170
-    for name, note, key in WAYS:
-        runs, ours = handoffs(key), key == "crewwork"
-        if ours:
-            f.rect(-0, y - 27, W, 54, "faint", 10)
-        f.text(12, y - 1, name, 16, weight=600 if ours else 500)
-        f.mono(12, y + 17, note, 12)
-        for i, (start, end, _) in enumerate(routes):
-            for j, run in enumerate(r for r in runs if (r["from"], r["to"]) == (start, end)):
-                x, lost = x0 + i * (5 * step + gap) + j * step, 16 - sum(int(run[k]) for k in FACTS)
-                if lost:
-                    f.add(f'<circle cx="{x}" cy="{y}" r="{r - 1}" fill="none" stroke="{f.t["miss"]}" stroke-width="2"/>')
-                    f.text(x, y + 5, f"\u2212{lost}", 13, weight=600, anchor="middle")
-                else:
-                    f.add(f'<circle cx="{x}" cy="{y}" r="{r}" fill="{f.t["main" if ours else "other"]}"/>')
-        known = sum(int(run[k]) for run in runs for k in FACTS)
-        f.text(W - 58, y + 9, known, 26, weight=600, anchor="end", spacing=-0.8)
-        f.mono(W - 12, y + 8, f"/{16 * len(runs)}", 14, anchor="end")
-        y += 62
-    y -= 18
-    f.add(f'<circle cx="7" cy="{y + 2}" r="7" fill="{f.t["main"]}"/><circle cx="25" cy="{y + 2}" r="7" fill="{f.t["other"]}"/>'
-          f'<circle cx="{x0 + 40}" cy="{y + 2}" r="6" fill="none" stroke="{f.t["miss"]}" stroke-width="2"/>')
-    f.mono(40, y + 6, "one run, complete")
-    f.mono(x0 + 54, y + 6, "one run with facts missing, and how many of 16")
-    f.note(y + 28, "Method.", ["The same task, models and questions for each way. The agents were allowed to run the lookup, which Claude Code",
-                               "otherwise asks about. One Mac, small tasks. Data: handoff-compare.csv, handoff-compare-016.csv"])
+    f.title("Nothing lost in 15 of 15 runs.", "In the least time, too.")
+    runs = {k: handoffs(k) for _, _, k in WAYS}
+    whole = {k: sum(sum(int(r[c]) for c in FACTS) == 16 for r in v) for k, v in runs.items()}
+    time = {k: middle(v, "seconds") for k, v in runs.items()}
+    assert all(len(v) == 15 for v in runs.values())
+    for x, left, width, heading, values, top, shown in ((0, 150, 300, "Runs with every fact known, of 15", whole, 15, "{:.0f}"),
+                                                        (560, 0, 360, "Time for a handoff and back", time, max(time.values()), "{:.0f} s")):
+        f.mono(x + left, 118, heading)
+        for j, (name, _, k) in enumerate(WAYS):
+            y, ours = 148 + j * 46, k == "crewwork"
+            if left:
+                f.text(0, y + 20, name, 16, weight=600 if ours else 500)
+            f.bar(x + left, y, width * values[k] / top, 28, "main" if ours else "other")
+            f.mono(x + left + width * values[k] / top + 12, y + 20, shown.format(values[k]), 16, "ink", 600 if ours else 400)
+    f.rule(130)
+    f.note(148 + len(WAYS) * 46 + 4, "Method.", ["The same task, models and questions for each way, 15 runs each. Time is the median. One Mac, small tasks.",
+                                                "Data: handoff-compare.csv, handoff-compare-016.csv"])
     f.save("compared")
 
 
-def effort(f):
-    f.title("The least time, and the least to write.", "Only a pasted summary reads fewer tokens anew.")
-    y = 118
-    for i, (heading, key, shown) in enumerate((("Seconds for a handoff and back", "seconds", "{:.0f} s"), ("Tokens the agents wrote", "output", "{:,.0f}"),
-                                               ("Tokens read from the cache", "cached", "{:,.0f}"), ("Tokens read anew, not from the cache", "uncached", "{:,.0f}"))):
-        values = {k: middle(handoffs(k), key) for _, _, k in WAYS}
-        x, best = i % 2 * 530, min(values.values())
-        f.text(x, y, heading, 16, weight=600)
-        f.rule(y + 14, x, 470)
-        for j, (name, _, k) in enumerate(WAYS):
-            top, width = y + 30 + j * 34, 262 * values[k] / max(values.values())
-            f.text(x, top + 15, name, 14.5, "ink" if k == "crewwork" else "soft", 600 if k == "crewwork" else 500)
-            f.bar(x + 118, top, width, 20, "main" if k == "crewwork" else "other")
-            f.mono(x + 118 + width + 10, top + 15, shown.format(values[k]), 14, "ink", 600 if values[k] == best else 400)
-        y += i % 2 * 196
-    f.note(y - 14, "Method.", ["Median of the same 15 runs each. Shorter is better. The lowest number of each group is bold.", "Data: handoff-compare.csv, handoff-compare-016.csv"])
-    f.save("effort")
+SEVEN = (("summary", "Pasted summary", "a new note each time"), ("issue-latest", "GitHub issue, last comment", "a new comment each time"), ("git-last3", "Git, last 3 commits", "a commit each time"),
+         ("contextcrew", "Contextcrew", "nothing to write"), ("issue-all", "GitHub issue, all comments", "a new comment each time"),
+         ("markdown", "HANDOFF.md", "an entry each time"), ("transcript", "Whole conversation", "an export each time"))
+
+
+def ways(f):
+    data = [r for r in rows("workflows") if r["first_receiver"] == "claude"]
+    total = lambda scenario, method, key: sum(int(r[key]) for r in data if r["scenario"] == scenario and r["method"] == method)
+    tokens = {k: total("batch", k, "tokens") for k, _, _ in SEVEN}
+    assert list(tokens.values()) == sorted(tokens.values())
+    f.title("Less than half of a growing HANDOFF.md.", "And no note to write.")
+    x, width = 240, 420
+    f.mono(0, 118, "Seven ways to hand over")
+    f.mono(x, 118, "Tokens passed on in 32 switches")
+    f.mono(W, 118, "If the last note is late", anchor="end")
+    f.rule(130)
+    for j, (k, name, note) in enumerate(SEVEN):
+        y, ours = 142 + j * 50, k == "contextcrew"
+        if ours:
+            f.rect(-8, y - 5, W + 16, 48, "faint", 8)
+        f.text(0, y + 15, name, 15.5, weight=600 if ours else 500)
+        f.mono(0, y + 33, note, 12)
+        long = width * tokens[k] / max(tokens.values())
+        f.bar(x, y + 6, long, 24, "main" if ours else "other")
+        f.mono(x + long + 12, y + 24, f"{tokens[k]:,}", 15, "ink", 600 if ours else 400)
+        lost = total("late-note", k, "probes") - total("late-note", k, "hits")
+        f.text(W, y + 24, f"{lost} facts missing" if lost else "nothing missing", 14.5, "miss" if lost else "ink", 600 if ours else 500, "end")
+    f.note(142 + len(SEVEN) * 50 + 8, "Method.", ["A replay of made-up work. It counts the text the next agent gets, not time or cost. Short notes carry",
+                                                 "less, but someone has to write each one. Right: 8 switches, one change not yet noted. Data: workflows.csv"])
+    f.save("ways")
 
 
 def quiet(f):
@@ -472,7 +377,7 @@ def quiet(f):
 
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
-    for draw in (sessions, accounts, results, flow, switch, memory, cost, idle, price, away, returning, again, compared, effort, quiet):
+    for draw in (sessions, accounts, agents, compared, ways, memory, cost, idle, price, away, again, quiet):
         for theme in THEMES:
             draw(Figure(theme))
     print("Wrote", OUT.relative_to(ROOT))
