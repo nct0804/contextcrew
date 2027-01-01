@@ -1,9 +1,11 @@
 <h1 align="center"><img src="docs/brand/github-banner.webp" width="960" alt="Contextcrew. Four color-coded groups of identical robot icons orbit Working Sessions. Repeated icons show multiple accounts for the same agent. White corners mark the active account."></h1>
-<p align="center"><strong>Different agents, same task.<br>Different accounts, same conversation.</strong></p>
+<p align="center"><strong>Different agents, same task.<br>Different accounts, same session.</strong></p>
 <p align="center">
-  Move your work between Claude Code and Codex, or switch between accounts of either one.<br>
-  Pick up where you left off and keep typing. A native menu bar app for macOS.
+  Your agents already have their own desktop apps. Stay in them.<br>
+  Contextcrew moves your work from one agent to the next, and from one of your accounts to another,<br>
+  so you never explain the job twice.
 </p>
+<p align="center"><sub>A native menu bar app for macOS. Works today with Claude Code and Codex.<br>Coming next: Windows, and more agents such as Antigravity, OpenCode and Hermes. <a href="https://github.com/nct0804/contextcrew/issues">Missing yours?</a></sub></p>
 
 <p align="center">
   <a href="#install"><img src="https://img.shields.io/badge/macOS-14%2B-1c7a54?style=flat-square" alt="macOS 14 or later"></a>
@@ -28,17 +30,6 @@
   <a href="https://github.com/sponsors/nct0804"><img src="https://img.shields.io/badge/Become_a_sponsor-%E2%9D%A4-db61a2?style=for-the-badge&logo=githubsponsors&logoColor=white" alt="Become a sponsor"></a>
 </p>
 
-<h3 align="center">Coming next</h3>
-<table align="center">
-  <tr>
-    <td align="center" width="130"><a href="#roadmap"><img src="docs/brand/next/windows.svg" width="56" height="56" alt=""></a><br><strong>Windows</strong></td>
-    <td align="center" width="130"><a href="#roadmap"><img src="docs/brand/next/antigravity.png" width="56" height="56" alt=""></a><br><strong>Antigravity</strong></td>
-    <td align="center" width="130"><a href="#roadmap"><img src="docs/brand/next/opencode.png" width="56" height="56" alt=""></a><br><strong>OpenCode</strong></td>
-    <td align="center" width="130"><a href="#roadmap"><img src="docs/brand/next/hermes.png" width="56" height="56" alt=""></a><br><strong>Hermes</strong></td>
-  </tr>
-</table>
-<p align="center"><sub>Missing yours? <a href="https://github.com/nct0804/contextcrew/issues">Name it</a>.</sub></p>
-
 <p align="center">
   <a href="#install">Install</a> ·
   <a href="#switch-agents">Switch agents</a> ·
@@ -50,25 +41,29 @@
   <a href="#how-you-can-contribute">Contribute</a>
 </p>
 
-**Contextcrew started with a simple problem: one person, several accounts.** Many people who code with agents have more than one:
+## Why Contextcrew
 
-- **Work and personal.** One account from an employer or client, and one of their own.
-- **Separate budgets.** Side projects, studies and client work, each on its own bill.
+Most tools for working with several agents bring them all into one new platform. Contextcrew works the other way around: **you orchestrate your agents and hand work over between the apps they already have.** You keep the interface and features their makers built, and the work moves between them.
 
-The same goes for Claude and other agents. Every change of account means signing out and in, checking what is left, and finding your place again. Moving to a different agent is worse: you explain the whole job from the start.
-
-Contextcrew handles both from the menu bar, and you keep working in each agent’s own app:
+- **You direct, each agent does its part.** Plan with one, build with another, go back to the first for a review. You decide who is next.
+- **Handoffs without the paperwork.** No notes file to keep, no summary to paste. The next agent has the conversation, and you keep typing.
+- **Your own accounts, one click apart.** Many people have one from work and one of their own, or keep client work and side projects on separate bills. Switching no longer means signing out, signing in and finding your place again.
 
 | | Switch agents | Switch accounts |
 | --- | --- | --- |
-| **From → to** | Claude Code ↔ Codex | One Codex account to another, or one Claude account to another |
-| **You click** | **Open in Claude** or **Open in Codex** | The account you want |
+| **From → to** | One agent to another | One of your accounts to another, for the same agent |
+| **You click** | **Open in** the other agent | The account you want |
 | **What carries over** | Your requests and the agent’s replies, in a new linked conversation | The same local conversations, complete |
-| **The app** | Your current agent keeps running | Codex or Claude restarts with the other account, after asking you |
+| **The app** | Your current agent keeps running | The agent’s app restarts with the other account, after asking you |
 
 Contextcrew is for your own accounts only. Before you add one, read [what providers allow](#am-i-allowed) and the [disclaimer](#disclaimer). OpenAI limits how many paid accounts work on one device.
 
 ## Switch agents
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/charts/agents-dark.svg">
+  <img src="docs/charts/agents-light.svg" width="100%" alt="A sketch of one task. Claude Code makes the plan, Codex builds for a long time, Claude Code reviews briefly, Codex fixes, and Claude Code goes on with tests and docs. The bar for the task runs through from start to end.">
+</picture>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/charts/sessions-dark.png">
@@ -82,29 +77,9 @@ Contextcrew is for your own accounts only. Before you add one, read [what provid
 
 Conversations you hand over stay linked, numbered from the original to the latest. Subagents are in the list too: click **Open** to read along without interrupting them.
 
-**Switching back and forth?** Contextcrew offers to keep using the same two conversations the second time you hand over. It adds a small plugin to Claude Code and Codex, which you approve once in Codex. From then on you just switch windows and type: what’s new in the other conversation goes with your next message.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/charts/return-dark.svg">
-  <img src="docs/charts/return-light.svg" width="100%" alt="Ten messages alternate between one Claude Code and one Codex conversation, nine handoffs in total. Every fact asked for was right: 3 of 3, 2 of 2, 1 of 1, 3 of 3, 2 of 2, 2 of 2, 1 of 1, 2 of 2, and 13 of 13 at the end.">
-</picture>
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/charts/flow-dark.svg">
-  <img src="docs/charts/flow-light.svg" width="100%" alt="A sketch: your requests and the replies of a Codex conversation move to Claude as earlier turns. Tool output stays behind. You type your next request.">
-</picture>
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/charts/results-dark.svg">
-  <img src="docs/charts/results-light.svg" width="100%" alt="Against keeping a HANDOFF.md, median of 15 runs: 24 seconds there and back instead of 58, 1,043 tokens written instead of 3,631, 114,046 tokens read from the cache instead of 271,093, 11,322 read anew instead of 11,957.">
-</picture>
+**Switching back and forth?** Contextcrew offers to keep using the same two conversations the second time you hand over. It adds a small plugin to Claude Code and Codex, which you approve once in Codex. From then on you just switch windows and type: what’s new in the other conversation goes with your next message. In [a short test](benchmarks/desktop-relay.md) in both desktop apps, the agent had 13 of 13 facts right after nine switches.
 
 ## Switch accounts
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/charts/switch-dark.svg">
-  <img src="docs/charts/switch-light.svg" width="100%" alt="Two Codex windows with sample data, one signed in to a personal account and one to a work account. Clicking the account restarts Codex, and both windows list the same three conversations.">
-</picture>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/charts/accounts-dark.png">
@@ -139,21 +114,30 @@ There is no Contextcrew account and no Contextcrew server. Contextcrew reads you
 
 Handing work over is easy to claim and hard to check. So we asked the next agent questions about the conversation it received, and read the tokens from its own records.
 
-### Compared with the usual ways
+### With real models
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/charts/compared-dark.svg">
-  <img src="docs/charts/compared-light.svg" width="100%" alt="Each of 15 runs per way as a dot. Contextcrew: 15 of 15 complete, 240 of 240 facts known. HANDOFF.md: 9 complete, 232 facts. GitHub issue: 8 complete, 224 facts. Pasted summary: 6 complete, 221 facts.">
+  <img src="docs/charts/compared-light.svg" width="100%" alt="15 runs for each way. Runs with every fact known: Contextcrew 15, HANDOFF.md 9, GitHub issue 8, summary 6. Median time for a handoff and back: 24, 58, 64 and 42 seconds.">
 </picture>
+
+| Median of 15 runs each | Contextcrew | HANDOFF.md | GitHub issue | Pasted summary |
+| --- | ---: | ---: | ---: | ---: |
+| Facts known, all runs | **240 of 240** | 232 | 224 | 221 |
+| Tokens the agents wrote | **1,043** | 3,631 | 4,517 | 2,678 |
+| Tokens read from the cache | **114,046** | 271,093 | 402,101 | 146,833 |
+| Tokens read anew | 11,322 | 11,957 | 14,594 | **8,532** |
+
+Each run moved a small task from one agent to another, or between two conversations of the same agent, and back. Half of the facts were only in the output of commands, which the next agent looks up. The tests allowed that lookup in advance. Claude Code otherwise asks you first, and if you decline, the agent knows only what was said. The issue was a local stand-in. [How it was measured](benchmarks/EXPERIMENTS.md#e27-contextcrew-against-the-common-handoffs-30-dec). The Contextcrew runs are [from version 0.1.6](benchmarks/EXPERIMENTS.md#e31-the-same-handoffs-with-016-30-dec), made later the same day. The handoff has not changed since.
+
+### Over many switches
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/charts/effort-dark.svg">
-  <img src="docs/charts/effort-light.svg" width="100%" alt="Medians for Contextcrew, HANDOFF.md, GitHub issue and pasted summary. Seconds for a handoff and back: 24, 58, 64, 42. Tokens the agents wrote: 1,043, 3,631, 4,517, 2,678. Tokens read from the cache: 114,046, 271,093, 402,101, 146,833. Tokens read anew: 11,322, 11,957, 14,594, 8,532.">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/charts/ways-dark.svg">
+  <img src="docs/charts/ways-light.svg" width="100%" alt="Tokens passed on in 32 switches, and what happens if the last note is late. Pasted summary 552, GitHub issue with the last comment 552, Git with the last 3 commits 1,605, GitHub issue with all comments 9,056 and HANDOFF.md 9,656: 2 facts missing each. Contextcrew 4,456 and the whole conversation 13,340: nothing missing.">
 </picture>
 
-Each run moved a small task between Claude Code and Codex, or between two Claude Code conversations, and back. Half of the facts were only in the output of commands, which the next agent looks up. The tests allowed that lookup in advance. Claude Code otherwise asks you first, and if you decline, the agent knows only what was said. The issue was a local stand-in. [How it was measured](benchmarks/EXPERIMENTS.md#e27-contextcrew-against-the-common-handoffs-30-dec). The Contextcrew runs are [from version 0.1.6](benchmarks/EXPERIMENTS.md#e31-the-same-handoffs-with-016-30-dec), made later the same day. The handoff has not changed since.
-
-A longer task in the two desktop apps, with one handoff, seven window changes and both agents stopped once, ended with [every fact right](benchmarks/EXPERIMENTS.md#e29-one-handoff-in-the-two-desktop-apps-30-dec).
+Short notes are the smallest, as long as someone writes a good one every time. [How the replay works](benchmarks/workflows.md).
 
 ### In the background
 
@@ -166,7 +150,7 @@ With **Sessions** open, it does more while agents write: 2 to 11% of one core in
 
 **What these numbers don’t show.** The tests ran on one Mac, with small tasks, so read them as direction rather than statistics. For a short task with a good summary at hand, pasting that summary is still the most compact way.
 
-The [benchmark report](benchmarks/README.md) has all 32 experiments, including the ones that failed, with the measurements and the scripts behind them.
+The [benchmark report](benchmarks/README.md) has all 34 experiments, including the ones that failed, with the measurements and the scripts behind them.
 
 ## Install
 
@@ -226,7 +210,7 @@ The [user guide](docs/guide.md) covers accounts, storage, permissions, troublesh
 <details>
 <summary><strong>Why not use one app that runs all my agents?</strong></summary>
 
-It comes down to preference. Some people like a single window for every agent, and those apps do that well. Contextcrew is for people who prefer each agent’s own app: Claude Code in Claude Desktop, and Codex in its own app, with the interface and features their makers built for them.
+It comes down to preference. Some people like a single window for every agent, and those apps do that well. Contextcrew is for people who prefer each agent’s own app, with the interface and features its makers built.
 
 Contextcrew does not replace those apps or run agents itself. It stays in the menu bar and moves your work between them, so you keep the setup you already know.
 
@@ -325,7 +309,7 @@ This early version is not notarized by Apple. Use the [one-line install](#instal
 <details>
 <summary><strong>Does it work on Windows or Linux, or with other agents?</strong></summary>
 
-Not yet. Today Contextcrew supports Claude Code and Codex on macOS 14 or later. Windows and more agents, starting with Antigravity, OpenCode and Hermes, come next. They have no date yet. See the [roadmap](#roadmap).
+Not yet. Today Contextcrew supports Claude Code and Codex on macOS 14 or later. Windows and more agents, starting with Antigravity, OpenCode and Hermes, come next. They have no date yet.
 
 </details>
 
@@ -337,15 +321,6 @@ If you turned on **Keep linked conversations up to date** in **Settings**, turn 
 </details>
 
 Something else? [Open an issue](https://github.com/nct0804/contextcrew/issues).
-
-## Roadmap
-
-- [x] Hand conversations over between Claude Code and Codex
-- [x] Switch between accounts of the same agent, with usage and reset times
-- [ ] Remind you to hand over before usage runs out
-- [ ] Automatic checkpoints and shared project memory
-- [ ] Next: Windows
-- [ ] Next: more agents, starting with Antigravity, OpenCode and Hermes
 
 ## How you can contribute
 

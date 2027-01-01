@@ -8,7 +8,7 @@ Thank you for helping. Bug reports, test results and small fixes are all welcome
 
 - **Small fixes**, such as a typo or a clear bug, don’t need this. Send them directly.
 - **Larger changes** do, such as a new feature or a change to how accounts or conversations are stored.
-- **Other agents**, such as OpenCode and Antigravity, do too. They are on the [roadmap](README.md#roadmap), but Claude Code and Codex come first.
+- **Other agents**, such as OpenCode and Antigravity, do too. They come [next](README.md), but Claude Code and Codex come first.
 
 Contextcrew does not switch accounts by itself when a limit runs out, and does not help people share an account. Changes that add either will not be merged. [Am I allowed to use several accounts?](README.md#am-i-allowed) explains why, and the [disclaimer](README.md#disclaimer) says what Contextcrew is for.
 
